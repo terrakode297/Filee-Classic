@@ -1,0 +1,39 @@
+{
+  "name": "Filee Soft (Original)",
+  "light": {
+    "page": "#F6F5F1",
+    "surface": "#FFFFFF",
+    "surfaceAlt": "#EFEDE6",
+    "hover": "#E6E3DA",
+    "border": "#DEDCD5",
+    "accent": "#7F77DD",
+    "accentStrong": "#5F59A6",
+    "accentSoft": "#E7E5F9",
+    "accentFaint": "#F3F2FC",
+    "onAccent": "#FFFFFF",
+    "text": "#1F1E1D",
+    "textSecondary": "#6B6A66",
+    "success": "#0F7A5A",
+    "warning": "#9A5B0C",
+    "danger": "#C73A39",
+    "error": "#C73A39"
+  },
+  "dark": {
+    "page": "#1B1B19",
+    "surface": "#262624",
+    "surfaceAlt": "#31312E",
+    "hover": "#3A3A36",
+    "border": "#3D3D39",
+    "accent": "#7F77DD",
+    "accentStrong": "#A39CF4",
+    "accentSoft": "#35324E",
+    "accentFaint": "#262534",
+    "onAccent": "#FFFFFF",
+    "text": "#F1EFE8",
+    "textSecondary": "#AEACA4",
+    "success": "#5DCAA5",
+    "warning": "#EF9F27",
+    "danger": "#F09595",
+    "error": "#F09595"
+  }
+}

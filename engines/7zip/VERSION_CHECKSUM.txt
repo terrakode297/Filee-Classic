@@ -1,0 +1,16 @@
+7-Zip Extra Official Binary Bundle for Filee Classic (Windows 7 SP1 x64+)
+Version: 26.06 (2026-11-06)
+Official Source URL: https://github.com/ip7z/7zip/releases/download/26.06/7z2606-extra.7z
+Referenced From: https://www.7-zip.org/download.html
+Source Archive SHA-256: 396c180f12d2247c24b0b1fcd482c6fc2a2700f61211ffede1061dd971f5e104
+License: GNU LGPL v2.1+ (see License.txt in this folder)
+Win7 SP1 x64 Verification Note: Verify on a real Windows 7 SP1 x64 machine/VM before final release packaging.
+
+Extracted Files (x64):
+  7za.exe (1328640 bytes) SHA-256: dd3757f31c97e33776f2590317d4fb12f2da075db3dbb1e3f94d0f2a01d84ffa
+  7za.dll (416256 bytes) SHA-256: 2fcf9cea76d55f16c8c9113b63ffb82c66e96bc679b22459436031c252916551
+  7zxa.dll (218112 bytes) SHA-256: 25b19512a0482bca7db4b3e000f41ebe25bed40225dee4ccb86417b7e35a4f57
+  License.txt (5188 bytes) SHA-256: 39d2187b942cc88818dd959e53c6b7dddd152097a42061467c4d56050168d646
+  readme.txt (4471 bytes) SHA-256: 2c4ff75bfd65fb994b51d68f579b8d64ba9199c72b4cd88af0103f8bea390d03
+
+PE Header Check (7za.exe): Machine=0x8664 (AMD64=0x8664), MinOS=4.0, SubsystemVer=5.2

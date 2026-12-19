@@ -1,0 +1,25 @@
+{
+  "name": "Monokai Classic",
+  "dark": {
+    "page": "#272822",
+    "surface": "#3E3D32",
+    "surfaceAlt": "#49483E",
+    "border": "#75715E",
+    "accent": "#A6E22E",
+    "text": "#F8F8F2",
+    "textSecondary": "#CFCFC2",
+    "danger": "#F92672",
+    "success": "#A6E22E"
+  },
+  "light": {
+    "page": "#FAFAFA",
+    "surface": "#FFFFFF",
+    "surfaceAlt": "#F0F0F0",
+    "border": "#CCCCCC",
+    "accent": "#669900",
+    "text": "#272822",
+    "textSecondary": "#555555",
+    "danger": "#E61F66",
+    "success": "#528B00"
+  }
+}

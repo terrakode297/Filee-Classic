@@ -1,0 +1,21 @@
+# Core UI & Windows 7 SP1 (Python 3.8.10 x64) pinned dependencies
+PyQt5==5.15.9
+PyQt5-Qt5==5.15.2
+PyQt5-sip==12.11.1
+Pillow==9.5.0
+PyMuPDF==1.22.5
+pillow-heif==0.13.1
+psd-tools==1.9.28
+pywin32==306
+
+# PDF/Office/Upscale/QR/Media/7z feature dependencies used by build_exe.bat
+pdf2docx==0.5.8
+python-docx==1.1.2
+opencv-python==4.6.0.66
+numpy==1.24.4
+qrcode==7.4.2
+imageio-ffmpeg==0.5.1
+py7zr==0.21.0
+
+# Packaging
+pyinstaller==5.13.2

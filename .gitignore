@@ -1,0 +1,29 @@
+# Python bytecode & caches
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+
+# Virtual environments
+.venv/
+.venv_win7/
+venv/
+env/
+
+# Build & distribution outputs
+build/
+dist/
+*.spec
+
+# Runtime user data & logs (never commit personal settings/history/logs)
+filee_data/
+portable.flag
+*.log
+*.tmp
+*.filee_part
+
+# OS / IDE artifacts
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

@@ -1,0 +1,25 @@
+{
+  "name": "Nord (Polar Night / Snow Storm)",
+  "dark": {
+    "page": "#2E3440",
+    "surface": "#3B4252",
+    "surfaceAlt": "#434C5E",
+    "border": "#4C566A",
+    "accent": "#88C0D0",
+    "text": "#ECEFF4",
+    "textSecondary": "#D8DEE9",
+    "danger": "#BF616A",
+    "success": "#A3BE8C"
+  },
+  "light": {
+    "page": "#ECEFF4",
+    "surface": "#FFFFFF",
+    "surfaceAlt": "#E5E9F0",
+    "border": "#D8DEE9",
+    "accent": "#5E81AC",
+    "text": "#2E3440",
+    "textSecondary": "#4C566A",
+    "danger": "#BF616A",
+    "success": "#A3BE8C"
+  }
+}

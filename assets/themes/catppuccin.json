@@ -1,0 +1,25 @@
+{
+  "name": "Catppuccin (Mocha / Latte)",
+  "dark": {
+    "page": "#1E1E2E",
+    "surface": "#313244",
+    "surfaceAlt": "#45475A",
+    "border": "#585B70",
+    "accent": "#89B4FA",
+    "text": "#CDD6F4",
+    "textSecondary": "#A6ADC8",
+    "danger": "#F38BA8",
+    "success": "#A6E3A1"
+  },
+  "light": {
+    "page": "#EFF1F5",
+    "surface": "#FFFFFF",
+    "surfaceAlt": "#E6E9EF",
+    "border": "#BCC0CC",
+    "accent": "#1E66F5",
+    "text": "#4C4F69",
+    "textSecondary": "#6C6F85",
+    "danger": "#D20F39",
+    "success": "#40A02B"
+  }
+}

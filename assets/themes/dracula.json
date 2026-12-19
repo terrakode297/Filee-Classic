@@ -1,0 +1,25 @@
+{
+  "name": "Dracula Classic",
+  "dark": {
+    "page": "#282A36",
+    "surface": "#343746",
+    "surfaceAlt": "#44475A",
+    "border": "#6272A4",
+    "accent": "#BD93F9",
+    "text": "#F8F8F2",
+    "textSecondary": "#BFBFBF",
+    "danger": "#FF5555",
+    "success": "#50FA7B"
+  },
+  "light": {
+    "page": "#FFFBEB",
+    "surface": "#FFFFFF",
+    "surfaceAlt": "#F3EFE0",
+    "border": "#C7C2B2",
+    "accent": "#644AC9",
+    "text": "#1F1F1F",
+    "textSecondary": "#595959",
+    "danger": "#CB3A2A",
+    "success": "#14710A"
+  }
+}
