@@ -1,56 +1,99 @@
-# Filee Classic v1.0.2 — Windows 7 SP1 (64-bit) & Modern Windows
+<div align="center">
+  <img src="assets/filee.png" alt="Logo Filee Classic" width="96">
+  <h1>Filee Classic</h1>
+  <p><strong>Alat file serbaguna, berjalan lokal di Windows.</strong></p>
+  <p>Konversi, edit, kompres, dan kelola file dari satu aplikasi.</p>
 
-Filee Classic adalah aplikasi terpisah yang dikembangkan dari source code proyek sumber terbuka [KnifeLemon/Filee](https://github.com/KnifeLemon/Filee). Ini bukan aplikasi yang sama atau rilis resmi dari proyek asal. Antarmuka, fitur, alur kerja, installer, dan target kompatibilitasnya dikembangkan berbeda untuk **Windows 7 SP1 64-bit (x64)** serta Windows 10/11. Atribusi dan lisensi MIT sumber asal tetap disertakan.
+  <p>
+    <a href="https://github.com/Baihq297/Filee-Classic/releases/latest"><img src="https://img.shields.io/github/v/release/Baihq297/Filee-Classic?label=Rilis" alt="Rilis terbaru"></a>
+    <img src="https://img.shields.io/badge/Windows-7%20SP1%20%7C%2010%20%7C%2011-2563eb" alt="Windows 7 SP1, Windows 10, dan Windows 11">
+    <img src="https://img.shields.io/badge/Arsitektur-64--bit-64748b" alt="64 bit">
+    <a href="LICENSE"><img src="https://img.shields.io/badge/Lisensi-MIT-10b981" alt="Lisensi MIT"></a>
+  </p>
 
-## Pembaruan
-Menu **Tentang → Periksa Pembaruan** membaca rilis stabil dari `Baihq297/Filee-Classic`. Lampirkan installer bernama `Filee_Classic_Setup.exe` pada GitHub Release; pengguna dapat menjalankannya untuk memperbarui instalasi tanpa uninstall.
+  <p>
+    <a href="https://github.com/Baihq297/Filee-Classic/releases/latest">Unduh versi terbaru</a>
+    · <a href="#fitur">Fitur</a>
+    · <a href="#instalasi">Instalasi</a>
+    · <a href="#kompatibilitas">Kompatibilitas</a>
+  </p>
+</div>
 
-## Mode Penyimpanan Data (Otomatis 2 Mode)
-Filee Classic mendukung dua mode penyimpanan otomatis tanpa memindahkan atau menghapus data lama secara diam-diam:
-- **Mode Instalasi (bawaan)**: menyimpan pengaturan, preset, riwayat, dan log di `%APPDATA%\Filee`.
-- **Mode Portabel**: jika terdapat file penanda `portable.flag` di sebelah `Filee_Win7.exe`, Filee otomatis menyimpan data di folder `filee_data` di sebelah `Filee_Win7.exe` (cocok untuk USB/Deep Freeze). Jika folder portabel tidak dapat ditulis (read-only), Filee menampilkan peringatan secara eksplisit dan tidak diam-diam mengalihkan data ke folder lain.
+---
 
-## Fitur Utama
-1. **Konversi Kualitas Penuh (Zero Quality Loss by Default)**:
-   - **Gambar ↔ PDF**: Menggunakan PyMuPDF (`fitz`) untuk menyisipkan byte JPEG asli tanpa re-encode ulang dan stream PNG lossless pada resolusi piksel asli.
-   - **PDF → JPG / PNG / TIFF / WEBP / Long PNG**: Default render **300 DPI** (dapat diatur hingga **600 DPI**), PNG lossless, TIFF deflate, dan JPG **98%** dengan chroma subsampling **4:4:4**.
-   - **Alat PDF Lengkap**: Merge, Split visual/rentang, Rotate, Page Editor (urut/hapus/putar), Protect/Unlock, Watermark, Page Numbers, Repair, Compress (Lossless / Strong / Target Kustom), serta PDF → Word/XLSX/PPTX/HTML/MD/TXT.
-   - **SVG → PDF**: Ekspor langsung ke **PDF Vektor** via `QPrinter`.
-   - **Office**: Mendukung Microsoft Office / WPS Office (COM) dan LibreOffice (`soffice.exe` dengan profil terisolasi agar aman di Windows 7).
-   - **Video / Audio (FFmpeg)**: Default HQ (`CRF 18`, Audio `320k`), Remux MP4/MKV, Audio Copy, dan Cut Clip lossless (`-c copy`).
-   - **Arsip (7-Zip CLI Resmi + WinRAR)**: Dialog arsip ringkas dengan saran nama otomatis (tombol `Enter` langsung jalan), opsi lanjutan terlipat (Split Volume `10 MB` / `17 MiB` / `100 MB` / `700 MB` / `1,9 GB` / `3,8 GiB` / Kustom, Enkripsi AES-256, Level Kompresi, Struktur Folder anti-benturan, Mode Gabung vs Terpisah per item, dan Uji Integritas otomatis), deteksi bagian hilang pada ekstraksi multipart, serta perlindungan **Zip-Slip**. Paket CLI resmi **7-Zip Extra 26.06 (x64)** dibundle di `engines\7zip\` beserta `License.txt` (GNU LGPL) dan `VERSION_CHECKSUM.txt`; pembuatan RAR tetap membutuhkan WinRAR (`Rar.exe`).
-   - **Kompresi Jujur & Kontrol Nama Output**: Pilihan **Prioritas Kualitas** vs **Prioritas Ukuran**, peringatan eksplisit bila rasterisasi PDF menghilangkan kemampuan pilih/cari teks, kontrol nama & folder hasil (termasuk Prefix/Suffix cepat, prefix nama folder induk, edit per file, dan deteksi konflik), serta laporan `Target vs Aktual` setelah kompresi.
-2. **Donut Menu 2 Sisi & Pintasan Gaya PowerToys**:
-   - Buka dengan seret-tahan (`Ctrl + Drag`), pintasan kustom gaya PowerToys, atau klik kanan Explorer *"Convert with Filee"*.
-   - Tekan **Tab** atau putar roda mouse untuk membalik sisi depan/belakang Donut Menu.
-3. **Tool Visual Interaktif**:
-   - Crop Visual, Image Edit, Hide/Blur/Pixelate, Watermark, Upscale HD 2x/4x (OpenCV SIMD), PDF Page Editor, PDF Split Visual, Merge Order, Cut Clip Video/Audio, dan Kompresi Kustom.
-4. **Watch Folders Aman & Anti-Loop**:
-   - Mendukung jeda/aktifkan per aturan, filter ekstensi opsional, pengabaian file unduhan sementara (`.crdownload`, `.part`, `.tmp`, `.filee_part`), pengecekan kestabilan ukuran file sebelum diproses, anti-loop agar output Filee tidak diproses ulang, serta batas percobaan ulang (*retry*) saat gagal.
-5. **Filee Connect (Berbagi QR Lokal dengan Token & PIN)**:
-   - Server HTTP lokal dengan token sesi acak per sesi (`/s/<token>/`), opsi **PIN** akses, tombol rotasi token, pilihan cakupan ikatan (IP LAN saja secara bawaan), serta *auto-stop* otomatis setelah 15 menit tidak aktif.
-6. **CLI, Antrean Job FIFO, Logging Rotasi & Pembatalan Aman**:
-   - Mode baris perintah: `Filee_Win7.exe convert foto.png --to pdf`.
-   - Jika konversi lain masih berjalan, pekerjaan baru otomatis masuk **antrean FIFO** dan berjalan berurutan (bisa dibersihkan dari menu Tray *"Bersihkan Antrean"*).
-   - Proses konversi aktif dapat dibatalkan dengan aman dari menu Tray tanpa meninggalkan file parsial (`.filee_part`).
-   - Log aktivitas & *crash* otomatis dicatat ke `filee.log` (rotasi 2 MB × 3 arsip) di folder data aktif dengan penyamaran otomatis token sesi, PIN, dan kata sandi.
+## Sekilas
 
-## Spesifikasi Target, Pengujian & Cara Build
-- **Target Arsitektur**: Windows 7 SP1 **64-bit (x64)** & Windows 10/11 64-bit.
-- **Runtime**: Python **3.8.10 (64-bit)** + PyQt5 `5.15.9` (`PyQt5-Qt5==5.15.2` untuk kompatibilitas Win7).
+Filee Classic adalah aplikasi Windows untuk pekerjaan PDF, gambar, dokumen, media, dan arsip. File diproses secara lokal; aplikasi tidak mengunggahnya ke layanan web.
 
-### Menjalankan Seluruh Suite Uji Regresi
+> **Filee Classic adalah proyek turunan yang dikembangkan secara mandiri** dari source code terbuka [KnifeLemon/Filee](https://github.com/KnifeLemon/Filee). Ini bukan aplikasi yang sama atau rilis resmi dari proyek sumber. Atribusi dan lisensi MIT sumber tetap disertakan.
+
+## Tampilan
+
+<div align="center">
+  <img src="docs/screenshots/filee-classic-about.png" alt="Tampilan Tentang Filee Classic dengan tombol periksa pembaruan" width="900">
+  <p><em>Halaman Tentang menampilkan versi, target Windows, ringkasan fitur, dan pemeriksaan pembaruan.</em></p>
+</div>
+
+## Unduh
+
+| Paket | Untuk | Unduhan |
+| --- | --- | --- |
+| **Installer** | Instalasi Windows biasa dan pembaruan versi | [Filee_Classic_Setup.exe](https://github.com/Baihq297/Filee-Classic/releases/latest/download/Filee_Classic_Setup.exe) |
+| **Portable** | Jalankan dari folder atau USB tanpa instalasi | [Filee_Win7_Portable_v1.0.2.zip](https://github.com/Baihq297/Filee-Classic/releases/latest/download/Filee_Win7_Portable_v1.0.2.zip) |
+| **Checksum** | Verifikasi file unduhan | [SHA256SUMS.txt](https://github.com/Baihq297/Filee-Classic/releases/latest/download/SHA256SUMS.txt) |
+
+Installer dapat dipakai untuk memperbarui instalasi yang ada tanpa uninstall. Pengaturan pengguna tetap tersimpan.
+
+## Fitur
+
+### File dan gambar
+
+- Konversi gambar, dokumen, media, dan arsip.
+- Edit gambar: crop, resize, putar, balik, warna, blur, pixelate, anotasi, dan watermark.
+- Kompres gambar dengan prioritas kualitas atau ukuran, serta pratinjau batch dan pemeriksaan benturan nama.
+- Pemrosesan batch, antrean, riwayat, dan folder pantau dengan perlindungan agar hasil tidak diproses berulang.
+
+### PDF dan dokumen
+
+- Gabung, pisah, putar, susun, lindungi, buka kunci, beri watermark, dan kompres PDF.
+- Ekspor PDF ke gambar dan format dokumen yang didukung.
+- Konversi dokumen Office menggunakan Microsoft Office/WPS atau LibreOffice yang tersedia.
+
+### Media dan alat lain
+
+- Konversi serta potong video/audio dengan FFmpeg.
+- Buat dan ekstrak arsip; tersedia enkripsi, pemecahan volume, serta pemeriksaan integritas.
+- Menu Donut dua sisi, pintasan Explorer, CLI, berbagi QR lokal, dan pemeriksaan pembaruan.
+
+## Instalasi
+
+1. Unduh **Filee_Classic_Setup.exe** dari bagian [Rilis](https://github.com/Baihq297/Filee-Classic/releases/latest).
+2. Jalankan installer dan ikuti petunjuknya.
+3. Untuk versi portable, ekstrak ZIP lalu jalankan `Filee_Win7.exe`.
+
+Pemeriksaan versi baru tersedia di **Tentang → Periksa Pembaruan**. Pembaruan installer mempertahankan pengaturan pengguna.
+
+## Kompatibilitas
+
+- **Target:** Windows 7 SP1 64-bit, Windows 10 64-bit, dan Windows 11 64-bit.
+- **Build:** Python 3.8.10 64-bit dan PyQt5 dengan paket Qt untuk kompatibilitas Windows 7.
+- Paket yang tersedia saat ini menargetkan sistem 64-bit.
+- Build dan smoke test dilakukan di lingkungan pengembangan Windows. Pengujian langsung pada perangkat Windows 7 fisik/VM belum dilakukan.
+
+## Bangun dari source
+
+Siapkan Python 3.8.10 64-bit, lalu jalankan:
+
+```bat
+build_win7_venv.bat
+```
+
+Skrip menyiapkan lingkungan, menjalankan suite tes, membangun paket aplikasi, dan menghasilkan checksum. Untuk menjalankan tes saja:
+
 ```bat
 python tests\run_all_tests.py
 ```
 
-### Langkah Build Bersih (Direkomendasikan)
-1. Pasang **Python 3.8.10 (64-bit)**.
-2. Jalankan `build_win7_venv.bat` untuk:
-   - membuat lingkungan terisolasi `.venv_win7` dengan versi paket persis sesuai `requirements.txt`,
-   - menjalankan seluruh suite uji otomatis (`tests\run_all_tests.py`),
-   - membangun paket `--onedir` di `dist\Filee_Win7\Filee_Win7.exe`,
-   - (opsional) membangun installer `dist\Filee_Classic_Setup.exe`, dan
-   - menghasilkan checksum SHA-256 di `dist\SHA256SUMS.txt`.
-3. Atau jalankan `build_exe.bat` langsung bila lingkungan Python 3.8.10 sudah siap.
-   - Pada saat uninstall, pengaturan pengguna di `%APPDATA%\Filee` **tidak** dihapus secara otomatis kecuali pengguna mencentang opsi penghapusan data secara eksplisit.
+## Lisensi dan sumber
+
+Filee Classic dikembangkan sebagai proyek mandiri berbasis source terbuka [KnifeLemon/Filee](https://github.com/KnifeLemon/Filee). Lihat [LICENSE](LICENSE) untuk lisensi dan atribusi.
