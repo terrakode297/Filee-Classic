@@ -662,6 +662,57 @@ def save_history(items, limit=None):
     return _atomic_write_json(HISTORY_PATH, clean_items)
 
 
+def _rgb(hex_color):
+    value = hex_color.lstrip("#")
+    if len(value) == 3:
+        value = "".join(ch * 2 for ch in value)
+    try:
+        return tuple(int(value[i:i + 2], 16) for i in (0, 2, 4))
+    except (ValueError, IndexError):
+        return (0, 0, 0)
+
+
+def contrast_ratio(foreground, background):
+    def luminance(color):
+        channels = [v / 255.0 for v in _rgb(color)]
+        linear = [v / 12.92 if v <= 0.04045 else ((v + 0.055) / 1.055) ** 2.4 for v in channels]
+        return 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2]
+    a, b = luminance(foreground), luminance(background)
+    return (max(a, b) + 0.05) / (min(a, b) + 0.05)
+
+
+def contrast_text(background):
+    return "#000000" if contrast_ratio("#000000", background) >= contrast_ratio("#FFFFFF", background) else "#FFFFFF"
+
+
+def readable_color(foreground, background, minimum=4.5):
+    """Adjust a semantic color toward black or white until text is readable."""
+    if contrast_ratio(foreground, background) >= minimum:
+        return foreground
+    source = _rgb(foreground)
+    target = _rgb(contrast_text(background))
+    for step in range(1, 101):
+        rgb = tuple(int(round(a + (b - a) * step / 100.0)) for a, b in zip(source, target))
+        candidate = "#{:02X}{:02X}{:02X}".format(*rgb)
+        if contrast_ratio(candidate, background) >= minimum:
+            return candidate
+    return contrast_text(background)
+
+
+def active_theme_palette():
+    # Dialogs should follow the active preview, not only the last saved setting.
+    try:
+        from PyQt5 import QtWidgets
+        app = QtWidgets.QApplication.instance()
+        palette = app.property("fileeActivePalette") if app else None
+        if isinstance(palette, dict):
+            return palette
+    except Exception:
+        pass
+    cfg = load_config()
+    return load_theme_palette(cfg.get("theme_file", "filee_soft.json"), cfg.get("theme_mode", "dark"), cfg.get("custom_accent", ""))
+
+
 def load_theme_palette(theme_file, mode="dark", custom_accent=""):
     fallback = {
         "page": "#F6F5F1",
@@ -682,6 +733,7 @@ def load_theme_palette(theme_file, mode="dark", custom_accent=""):
         "success": "#0F7A5A",
     }
     path = get_resource_path(os.path.join("assets", "themes", theme_file))
+    pal = {}
     if not os.path.exists(path):
         merged = dict(fallback)
     else:
@@ -696,12 +748,24 @@ def load_theme_palette(theme_file, mode="dark", custom_accent=""):
     if custom_accent and isinstance(custom_accent, str) and custom_accent.startswith("#") and len(custom_accent) in (4, 7):
         merged["accent"] = custom_accent
         merged["accentStrong"] = custom_accent
-    merged.setdefault("accentStrong", merged["accent"])
-    merged.setdefault("accentSoft", merged["surfaceAlt"])
-    merged.setdefault("accentFaint", merged["surfaceAlt"])
-    merged.setdefault("onAccent", "#FFFFFF")
-    merged.setdefault("hover", merged["surfaceAlt"])
-    merged.setdefault("error", merged.get("danger", "#C73A39"))
+    # Sparse theme files must derive missing values from their own surfaces,
+    # rather than silently inheriting the light fallback palette.
+    if "accentSoft" not in pal:
+        merged["accentSoft"] = merged["surfaceAlt"]
+    if "accentFaint" not in pal:
+        merged["accentFaint"] = merged["surfaceAlt"]
+    if "hover" not in pal:
+        merged["hover"] = merged["surfaceAlt"]
+    if "accentStrong" not in pal:
+        merged["accentStrong"] = readable_color(merged["accent"], merged["accentSoft"])
+    if "error" not in pal:
+        merged["error"] = merged["danger"]
+    # Pick the most demanding of the page and card backgrounds.
+    for key in ("textSecondary", "success", "warning", "danger", "error"):
+        worst = min((merged[name] for name in ("page", "surface", "surfaceAlt")),
+                    key=lambda bg: contrast_ratio(merged[key], bg))
+        merged[key] = readable_color(merged[key], worst)
+    merged["onAccent"] = contrast_text(merged["accent"])
     return merged
 
 

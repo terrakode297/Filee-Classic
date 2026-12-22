@@ -26,14 +26,19 @@ from .win7_compat import (
     export_portable_reg_files,
     validate_and_sanitize_config,
     get_storage_status,
+    contrast_text,
+    readable_color,
     APP_DIR,
     DATA_DIR,
 )
 from .converters import get_engine_status
 from .icons import get_svg_icon, get_svg_pixmap
 from .i18n import tr
+from .i18n import ui_text
+from .update_checker import APP_VERSION, GITHUB_REPOSITORY, UpdateCheckWorker, compare_versions, is_valid_repository
 from .profiles import (
     ALL_PRESET_ACTIONS,
+    preset_actions_for_language,
     ALL_IMAGE_EXTS,
     PDF_EXTS,
     DOC_EXTS,
@@ -105,11 +110,7 @@ _THEME_LABELS = {
 
 
 def _contrast_text_for(hex_color):
-    c = QtGui.QColor(hex_color)
-    if not c.isValid():
-        return "#0B1220"
-    lum = 0.299 * c.red() + 0.587 * c.green() + 0.114 * c.blue()
-    return "#161614" if lum >= 150 else "#FFFFFF"
+    return contrast_text(hex_color)
 
 
 def build_app_stylesheet(pal, radius=14, scale_pct=100):
@@ -120,6 +121,11 @@ def build_app_stylesheet(pal, radius=14, scale_pct=100):
     sc = max(80, min(130, int(scale_pct))) / 100.0
     p = dict(pal)
     p["onAccent"] = _contrast_text_for(p.get("accent", "#7F77DD"))
+    app = QtWidgets.QApplication.instance()
+    if app is not None:
+        app.setProperty("fileeActivePalette", p)
+    p["onAccentHover"] = _contrast_text_for(p.get("accentStrong", p.get("accent", "#7F77DD")))
+    p["accentText"] = readable_color(p["accentStrong"], p["accentSoft"])
     p["r_card"] = r_card
     p["r_btn"] = r_btn
     p["r_drop"] = r_drop
@@ -202,7 +208,7 @@ def build_app_stylesheet(pal, radius=14, scale_pct=100):
     }}
     QPushButton#NavBtn[active="true"] {{
         background-color: {accentSoft};
-        color: {accent};
+        color: {text};
         font-weight: bold;
     }}
     QPushButton#NavBtn[collapsed="true"] {{
@@ -219,8 +225,11 @@ def build_app_stylesheet(pal, radius=14, scale_pct=100):
         min-height: 20px;
         outline: none;
     }}
+    QPushButton[compact="true"] {{
+        padding: 3px 7px;
+    }}
     QPushButton:focus {{
-        outline: none;
+        border-color: {accent};
     }}
     QPushButton:hover {{
         background-color: {surfaceAlt};
@@ -228,6 +237,15 @@ def build_app_stylesheet(pal, radius=14, scale_pct=100):
     }}
     QPushButton:pressed {{
         background-color: {hover};
+    }}
+    QPushButton:checked {{
+        background-color: {accentSoft};
+        border-color: {accent};
+        color: {text};
+    }}
+    QPushButton:disabled {{
+        color: {textSecondary};
+        border-color: {border};
     }}
     QPushButton#PrimaryBtn, QFrame#Card QPushButton#PrimaryBtn {{
         background-color: {accent};
@@ -240,6 +258,12 @@ def build_app_stylesheet(pal, radius=14, scale_pct=100):
     QPushButton#PrimaryBtn:hover, QFrame#Card QPushButton#PrimaryBtn:hover {{
         background-color: {accentStrong};
         border-color: {accentStrong};
+        color: {onAccentHover};
+    }}
+    QPushButton#PrimaryBtn:disabled, QFrame#Card QPushButton#PrimaryBtn:disabled {{
+        background-color: {surfaceAlt};
+        border-color: {border};
+        color: {textSecondary};
     }}
     QPushButton#GhostDangerBtn {{
         background-color: transparent;
@@ -268,10 +292,10 @@ def build_app_stylesheet(pal, radius=14, scale_pct=100):
     QPushButton#ChoiceCard[selected="true"], QFrame#Card QPushButton#ChoiceCard[selected="true"] {{
         background-color: {accentSoft};
         border: 1.5px solid {accent};
-        color: {accentStrong};
+        color: {accentText};
         font-weight: bold;
     }}
-    QLineEdit, QComboBox, QSpinBox, QListWidget, QTableWidget {{
+    QLineEdit, QComboBox, QSpinBox, QDoubleSpinBox, QListWidget, QTableWidget {{
         background-color: {surface};
         color: {text};
         border: 1px solid {border};
@@ -280,7 +304,36 @@ def build_app_stylesheet(pal, radius=14, scale_pct=100):
         selection-background-color: {accent};
         selection-color: {onAccent};
     }}
-    QLineEdit:focus, QComboBox:focus, QSpinBox:focus {{
+    QTableWidget {{
+        alternate-background-color: {surfaceAlt};
+        gridline-color: {border};
+    }}
+    QTableWidget#BatchPreview {{
+        alternate-background-color: {surfaceAlt};
+    }}
+    QTableWidget#CompressionResults {{
+        selection-background-color: {accentSoft};
+        selection-color: {text};
+    }}
+    QHeaderView {{
+        background-color: {surfaceAlt};
+        color: {text};
+        border: none;
+    }}
+    QHeaderView::section {{
+        background-color: {surfaceAlt};
+        color: {text};
+        border: none;
+        border-right: 1px solid {border};
+        border-bottom: 1px solid {border};
+        padding: 7px 10px;
+        font-weight: bold;
+    }}
+    QTableCornerButton::section {{
+        background-color: {surfaceAlt};
+        border: 1px solid {border};
+    }}
+    QLineEdit:focus, QComboBox:focus, QSpinBox:focus, QDoubleSpinBox:focus {{
         border: 1.5px solid {accent};
     }}
     QComboBox QAbstractItemView {{
@@ -288,10 +341,10 @@ def build_app_stylesheet(pal, radius=14, scale_pct=100):
         color: {text};
         border: 1px solid {border};
         selection-background-color: {accentSoft};
-        selection-color: {accentStrong};
+        selection-color: {accentText};
         outline: 0;
     }}
-    QCheckBox {{
+    QCheckBox, QRadioButton {{
         spacing: 8px;
         color: {text};
         background-color: transparent;
@@ -306,6 +359,12 @@ def build_app_stylesheet(pal, radius=14, scale_pct=100):
     QCheckBox::indicator:checked {{
         background-color: {accent};
         border-color: {accent};
+    }}
+    QToolTip {{
+        background-color: {surfaceAlt};
+        color: {text};
+        border: 1px solid {border};
+        padding: 4px 7px;
     }}
     QScrollArea {{
         border: none;
@@ -451,7 +510,7 @@ class ShortcutRecorderDialog(QtWidgets.QDialog):
         lay.addWidget(box)
 
         btn_row = QtWidgets.QHBoxLayout()
-        btn_reset = QtWidgets.QPushButton("Reset (Ctrl)")
+        btn_reset = QtWidgets.QPushButton(ui_text("Reset (Ctrl)", self._lang))
         btn_reset.setAutoDefault(False)
         btn_reset.setFocusPolicy(QtCore.Qt.NoFocus)
         btn_reset.clicked.connect(self._reset_ctrl)
@@ -2249,9 +2308,9 @@ class MainDashboardWindow(QtWidgets.QMainWindow):
         self._lbl_conflict_warn = QtWidgets.QLabel(self._t("trig_conflict_warn"))
         self._lbl_conflict_warn.setWordWrap(True)
         self._lbl_conflict_warn.setStyleSheet(
-            "background-color: rgba(239, 159, 39, 0.14); color: #EF9F27; "
-            "border: 1px solid rgba(239, 159, 39, 0.35); border-radius: 8px; "
-            "padding: 6px 10px; font-size: 8.5pt;"
+            ("background-color: rgba(239, 159, 39, 0.14); color: {0}; "
+             "border: 1px solid rgba(239, 159, 39, 0.35); border-radius: 8px; "
+             "padding: 6px 10px; font-size: 8.5pt;").format(self.palette["warning"])
         )
         self._lbl_conflict_warn.setVisible(False)
         pt_lay.addWidget(self._lbl_conflict_warn)
@@ -2941,12 +3000,12 @@ class MainDashboardWindow(QtWidgets.QMainWindow):
 
     def _get_profile_front_back(self, sample_name):
         dis = set(self.cfg.get("disabled_actions", []))
-        _cat, chapters = classify_files_chapters([sample_name], disabled_actions=dis, assume_exists=True) if "assume_exists" in classify_files_chapters.__code__.co_varnames else ("", [])
+        _cat, chapters = classify_files_chapters([sample_name], disabled_actions=dis, assume_exists=True, language=self._lang) if "assume_exists" in classify_files_chapters.__code__.co_varnames else ("", [])
         if not chapters:
             # Build front/back directly from ALL_PRESET_ACTIONS matched to sample_name ext
             ext = os.path.splitext(sample_name)[1].lower()
             front, back = [], []
-            for aid, lbl, cat in ALL_PRESET_ACTIONS:
+            for aid, lbl, cat in preset_actions_for_language(self._lang):
                 if aid in dis:
                     continue
                 if ext in PDF_EXTS and cat in ("PDF", "PDF Tools", "Kompres"):
@@ -2965,7 +3024,7 @@ class MainDashboardWindow(QtWidgets.QMainWindow):
                 elif cat in ("Arsip", "Berbagi"):
                     back.append({"id": aid, "label": lbl})
             if not front and not back:
-                for aid, lbl, cat in ALL_PRESET_ACTIONS:
+                for aid, lbl, cat in preset_actions_for_language(self._lang):
                     if aid not in dis and cat in ("Arsip", "Berbagi"):
                         front.append({"id": aid, "label": lbl})
             return front[:12], back[:12]
@@ -3054,7 +3113,7 @@ class MainDashboardWindow(QtWidgets.QMainWindow):
                 "QPushButton {{ background-color: {bg}; color: {fg}; border: none; border-radius: 12px; "
                 "font-size: 8pt; font-weight: {fw}; padding: 2px 8px; }}".format(
                     bg=pal["accent"] if sel else pal["surfaceAlt"],
-                    fg=pal["page"] if sel else pal["textSecondary"],
+                    fg=_contrast_text_for(pal["accent"]) if sel else pal["textSecondary"],
                     fw="bold" if sel else "500",
                 )
             )
@@ -3075,7 +3134,7 @@ class MainDashboardWindow(QtWidgets.QMainWindow):
             "cat_arc": ("Arsip", "Berbagi", "Kompres"),
         }
         allowed_cats = cat_map.get(self._tb_preset_cat)
-        for aid, lbl, cat in ALL_PRESET_ACTIONS:
+        for aid, lbl, cat in preset_actions_for_language(self._lang):
             if allowed_cats and cat not in allowed_cats:
                 continue
             if q and q not in (lbl + " " + cat).lower():
@@ -3116,7 +3175,7 @@ class MainDashboardWindow(QtWidgets.QMainWindow):
                 "QPushButton {{ background-color: {bg}; color: {fg}; border: none; "
                 "border-radius: 11px; padding: 5px 16px; font-weight: bold; font-size: 9pt; }}".format(
                     bg=pal["accent"] if is_sel else "transparent",
-                    fg=pal["page"] if is_sel else pal["textSecondary"],
+                    fg=_contrast_text_for(pal["accent"]) if is_sel else pal["textSecondary"],
                 )
             )
         self._donut_preview.update_palette(pal)
@@ -3227,7 +3286,7 @@ class MainDashboardWindow(QtWidgets.QMainWindow):
         r1 = QtWidgets.QHBoxLayout()
         r1.addWidget(ed, 1)
         r1.addWidget(btn_b)
-        dl.addWidget(QtWidgets.QLabel("Folder:"))
+        dl.addWidget(QtWidgets.QLabel(ui_text("Folder:", self._lang)))
         dl.addLayout(r1)
 
         cb = QtWidgets.QComboBox()
@@ -3691,14 +3750,16 @@ class MainDashboardWindow(QtWidgets.QMainWindow):
         ws_row = QtWidgets.QHBoxLayout()
         ws_row.setSpacing(10)
         btn_sc_dec = QtWidgets.QPushButton("−")
-        btn_sc_dec.setFixedSize(34, 30)
+        btn_sc_dec.setProperty("compact", True)
+        btn_sc_dec.setAccessibleName("Decrease UI scale" if self._lang == "en" else "Kecilkan skala antarmuka")
         btn_sc_dec.clicked.connect(lambda: self._adjust_ui_scale(-10))
         self._lbl_scale_val = QtWidgets.QLabel("{0}%".format(self._ui_scale))
         self._lbl_scale_val.setFont(QFont("Segoe UI", 10, QFont.Bold))
         self._lbl_scale_val.setAlignment(Qt.AlignCenter)
         self._lbl_scale_val.setMinimumWidth(48)
         btn_sc_inc = QtWidgets.QPushButton("+")
-        btn_sc_inc.setFixedSize(34, 30)
+        btn_sc_inc.setProperty("compact", True)
+        btn_sc_inc.setAccessibleName("Increase UI scale" if self._lang == "en" else "Besarkan skala antarmuka")
         btn_sc_inc.clicked.connect(lambda: self._adjust_ui_scale(10))
         btn_sc_rst = QtWidgets.QPushButton(self._t("th_reset"))
         btn_sc_rst.clicked.connect(lambda: self._set_ui_scale(100))
@@ -4097,7 +4158,7 @@ class MainDashboardWindow(QtWidgets.QMainWindow):
         title_line.setSpacing(8)
         t1 = QtWidgets.QLabel("Filee Classic")
         t1.setFont(QFont("Segoe UI", 15, QFont.Bold))
-        self._lbl_about_ver = QtWidgets.QLabel("v1.0.0")
+        self._lbl_about_ver = QtWidgets.QLabel("v" + APP_VERSION)
         self._lbl_about_ver.setStyleSheet(
             "background-color: {accentSoft}; color: {accent}; border-radius: 8px; "
             "padding: 2px 9px; font-weight: bold; font-size: 8.5pt;".format(**self.palette)
@@ -4117,6 +4178,18 @@ class MainDashboardWindow(QtWidgets.QMainWindow):
         ref = QtWidgets.QLabel(self._t("about_desc"))
         ref.setWordWrap(True)
         c_lay.addWidget(ref)
+
+        update_row = QtWidgets.QHBoxLayout()
+        update_row.setSpacing(10)
+        self.btn_update_check = QtWidgets.QPushButton(self._t("about_update_check"))
+        self.btn_update_check.setCursor(Qt.PointingHandCursor)
+        self.btn_update_check.clicked.connect(self._check_for_updates)
+        update_row.addWidget(self.btn_update_check, 0)
+        self._lbl_update_status = QtWidgets.QLabel("")
+        self._lbl_update_status.setObjectName("MutedText")
+        self._lbl_update_status.setWordWrap(True)
+        update_row.addWidget(self._lbl_update_status, 1)
+        c_lay.addLayout(update_row)
         lay.addWidget(card)
 
         card_spec = QtWidgets.QFrame()
@@ -4143,6 +4216,84 @@ class MainDashboardWindow(QtWidgets.QMainWindow):
 
         lay.addStretch()
         self.stack.addWidget(tab)
+
+    def _check_for_updates(self):
+        if getattr(self, "_update_worker", None) is not None and self._update_worker.isRunning():
+            return
+        repo = str(self.cfg.get("update_github_repo", GITHUB_REPOSITORY) or "").strip()
+        if not repo:
+            repo, accepted = QtWidgets.QInputDialog.getText(
+                self,
+                self._t("about_update_repo_title"),
+                self._t("about_update_repo_prompt"),
+                QtWidgets.QLineEdit.Normal,
+                "",
+            )
+            if not accepted:
+                return
+            repo = str(repo or "").strip()
+            if not repo:
+                QtWidgets.QMessageBox.warning(
+                    self, self._t("about_update_repo_title"), self._t("about_update_error").format("repository kosong")
+                )
+                return
+            if not is_valid_repository(repo):
+                QtWidgets.QMessageBox.warning(
+                    self,
+                    self._t("about_update_repo_title"),
+                    self._t("about_update_error").format("gunakan format pemilik/nama-repo"),
+                )
+                return
+            self.cfg["update_github_repo"] = repo
+            self.settings_saved.emit(dict(self.cfg))
+
+        self.btn_update_check.setEnabled(False)
+        self.btn_update_check.setText(self._t("about_update_checking"))
+        self._lbl_update_status.setText("")
+        self._update_worker = UpdateCheckWorker(repo, self)
+        self._update_worker.completed.connect(self._on_update_check_complete)
+        self._update_worker.failed.connect(self._on_update_check_failed)
+        self._update_worker.start()
+
+    def _finish_update_check(self):
+        self.btn_update_check.setEnabled(True)
+        self.btn_update_check.setText(self._t("about_update_check"))
+
+    def _on_update_check_complete(self, release):
+        self._finish_update_check()
+        version = release.get("version", "")
+        try:
+            is_newer = compare_versions(version, APP_VERSION) > 0
+        except ValueError:
+            self._on_update_check_failed(self._t("about_update_error").format("versi rilis tidak valid"))
+            return
+        if not is_newer:
+            self._lbl_update_status.setText(self._t("about_update_current"))
+            QtWidgets.QMessageBox.information(self, self._t("about_update_check"), self._t("about_update_current"))
+            return
+        self._lbl_update_status.setText(self._t("about_update_ready").format(version))
+        setup_url = str(release.get("setup_url") or "")
+        if not setup_url:
+            QtWidgets.QMessageBox.information(
+                self,
+                self._t("about_update_available_title"),
+                self._t("about_update_no_asset").format(version),
+            )
+            return
+        box = QtWidgets.QMessageBox(self)
+        box.setWindowTitle(self._t("about_update_available_title"))
+        box.setText(self._t("about_update_available").format(version))
+        download_btn = box.addButton(self._t("about_update_download"), QtWidgets.QMessageBox.AcceptRole)
+        box.addButton(self._t("th_cancel"), QtWidgets.QMessageBox.RejectRole)
+        box.exec_()
+        if box.clickedButton() == download_btn:
+            QtGui.QDesktopServices.openUrl(QtCore.QUrl(setup_url))
+
+    def _on_update_check_failed(self, message):
+        self._finish_update_check()
+        display = self._t("about_update_error").format(message)
+        self._lbl_update_status.setText(display)
+        QtWidgets.QMessageBox.warning(self, self._t("about_update_check"), display)
 
     # ------------------------------------------------------------------
     # HELPERS & SAVE
@@ -4190,7 +4341,7 @@ class MainDashboardWindow(QtWidgets.QMainWindow):
 
     def _open_preset_editor(self):
         from .tools_ui import PresetEditorDialog
-        dlg = PresetEditorDialog(ALL_PRESET_ACTIONS, self.cfg.get("disabled_actions", []), self)
+        dlg = PresetEditorDialog(preset_actions_for_language(self._lang), self.cfg.get("disabled_actions", []), self)
         if dlg.exec_() == QtWidgets.QDialog.Accepted:
             self.cfg["disabled_actions"] = dlg.get_disabled_actions()
             self.settings_saved.emit(dict(self.cfg))

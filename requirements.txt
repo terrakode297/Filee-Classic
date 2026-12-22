@@ -16,6 +16,7 @@ numpy==1.24.4
 qrcode==7.4.2
 imageio-ffmpeg==0.5.1
 py7zr==0.21.0
+pyzstd==0.15.10
 
 # Packaging
 pyinstaller==5.13.2

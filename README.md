@@ -1,6 +1,9 @@
-# Filee Classic v1.0.0 — Windows 7 SP1 (64-bit) & Modern Windows
+# Filee Classic v1.0.2 — Windows 7 SP1 (64-bit) & Modern Windows
 
 Konverter file offline bergaya **Donut Menu** yang ringan dan cepat untuk **Windows 7 SP1 64-bit (x64)** serta Windows modern (Windows 10/11), terinspirasi dari proyek sumber terbuka [KnifeLemon/Filee](https://github.com/KnifeLemon/Filee).
+
+## Pembaruan
+Menu **Tentang → Periksa Pembaruan** membaca rilis stabil dari `Baihq297/Filee-Classic`. Lampirkan installer bernama `Filee_Classic_Setup.exe` pada GitHub Release; pengguna dapat menjalankannya untuk memperbarui instalasi tanpa uninstall.
 
 ## Mode Penyimpanan Data (Otomatis 2 Mode)
 Filee Classic mendukung dua mode penyimpanan otomatis tanpa memindahkan atau menghapus data lama secara diam-diam:

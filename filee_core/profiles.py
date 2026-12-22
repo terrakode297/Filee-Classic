@@ -8,6 +8,8 @@ Strictly Python 3.8 compatible.
 
 import os
 
+from .i18n import ui_text
+
 STD_IMAGE_EXTS = {
     ".jpg", ".jpeg", ".png", ".webp", ".bmp", ".ico", ".tif", ".tiff",
     ".gif", ".tga", ".ppm", ".pgm", ".pbm", ".pcx", ".dds", ".qoi", ".avif", ".icns",
@@ -95,6 +97,7 @@ ALL_PRESET_ACTIONS = [
     ("pdf_to_md", "PDF -> Markdown", "PDF"),
     ("pdf_to_txt", "PDF -> TXT", "PDF"),
     ("pdf_to_cbz", "PDF -> CBZ", "PDF"),
+    ("pdf_extract_images", "Ekstrak Gambar Tertanam PDF", "PDF Tools"),
     ("pdf_long_image", "PDF -> Long PNG", "PDF"),
     ("tool_pdf_pages", "PDF Page Editor", "PDF Tools"),
     ("pdf_split", "Split PDF", "PDF Tools"),
@@ -207,7 +210,129 @@ ALL_PRESET_ACTIONS = [
     ("tar_gz_pack", "Kompres TAR.GZ", "Arsip"),
     ("tar_pack", "Kompres TAR", "Arsip"),
     ("filee_connect", "Filee Connect (Kirim QR Wi-Fi)", "Arsip"),
+    ("batch_rename", "Ganti Nama Batch (Pratinjau Aman)", "Tools"),
+    ("file_sha256", "Buat Checksum SHA-256", "Tools"),
 ]
+
+# Keep user-facing donut labels short and use one Indonesian verb per action.
+_ACTION_LABELS = {
+    "pdf_to_png": "PDF ke PNG", "pdf_to_jpg": "PDF ke JPG", "pdf_to_webp": "PDF ke WEBP",
+    "pdf_to_tiff": "PDF ke TIFF", "pdf_to_docx": "PDF ke DOCX", "pdf_to_xlsx": "PDF ke XLSX",
+    "pdf_to_pptx": "PDF ke PPTX", "pdf_to_html": "PDF ke HTML", "pdf_to_md": "PDF ke Markdown",
+    "pdf_to_txt": "PDF ke TXT", "pdf_to_cbz": "PDF ke CBZ", "pdf_extract_images": "Ekstrak Gambar",
+    "pdf_long_image": "Gambar Panjang", "tool_pdf_pages": "Edit Halaman", "pdf_split": "Pisah PDF",
+    "pdf_merge_order": "Gabung PDF", "pdf_rotate_left": "Putar Kiri", "pdf_rotate_right": "Putar Kanan",
+    "pdf_protect": "Kunci PDF", "pdf_unlock": "Buka PDF", "pdf_watermark": "Tanda Air",
+    "pdf_page_numbers": "Nomor Halaman", "tool_pdf_crop": "Potong PDF", "pdf_repair": "Perbaiki PDF",
+    "pdf_compress": "Kompres PDF", "pdf_compress_strong": "Kompres Kecil", "pdf_compress_custom": "Target PDF",
+    "img_png": "Gambar ke PNG", "img_jpg": "Gambar ke JPG", "img_webp": "Gambar ke WEBP",
+    "img_gif": "Gambar ke GIF", "img_tiff": "Gambar ke TIFF", "img_bmp": "Gambar ke BMP",
+    "img_ico": "Gambar ke ICO", "img_icns": "Gambar ke ICNS", "img_pdf": "Gambar ke PDF",
+    "img_trace_svg": "Lacak ke SVG", "img_merge_pdf_order": "Gabung ke PDF", "img_merge_jpg": "Gabung ke JPG",
+    "img_merge_vertical": "Gabung Vertikal", "svg_png": "SVG ke PNG", "svg_jpg": "SVG ke JPG",
+    "svg_webp": "SVG ke WEBP", "svg_pdf": "SVG ke PDF", "svg_ico": "SVG ke ICO",
+    "svg_icns": "SVG ke ICNS", "svg_tiff": "SVG ke TIFF", "svg_bmp": "SVG ke BMP",
+    "tool_crop": "Potong Gambar", "img_annotate": "Anotasi", "tool_image_edit": "Edit Gambar",
+    "tool_hide": "Sensor Gambar", "img_watermark": "Tanda Air", "img_grayscale": "Hitam Putih",
+    "img_half_size": "Ukuran 50%", "img_upscale_2x": "Perbesar 2x", "img_upscale_4x": "Perbesar 4x",
+    "img_jpg_comp": "Kompres JPG", "img_compress_smart": "Kompres Gambar",
+    "img_compress_custom": "Target Gambar", "strip_metadata": "Hapus Metadata",
+    "office_pdf": "Office ke PDF", "office_docx": "Dokumen ke DOCX", "office_odt": "Dokumen ke ODT",
+    "office_rtf": "Dokumen ke RTF", "office_html": "Dokumen ke HTML", "office_md": "Dokumen ke Markdown",
+    "office_txt": "Dokumen ke TXT", "office_png": "Halaman ke PNG", "office_jpg": "Halaman ke JPG",
+    "office_pptx": "Slide ke PPTX", "office_odp": "Slide ke ODP", "office_ods": "Data ke ODS",
+    "sheet_xlsx": "Data ke XLSX", "sheet_csv": "Data ke CSV", "sheet_tsv": "Data ke TSV",
+    "sheet_json": "Data ke JSON", "sheet_md": "Data ke Markdown", "sheet_html": "Data ke HTML",
+    "text_to_pdf": "Teks ke PDF", "text_to_html": "Teks ke HTML", "text_to_md": "Teks ke Markdown",
+    "text_to_utf8": "Bersihkan UTF-8", "data_json": "Data ke JSON", "data_json_min": "JSON Ringkas",
+    "data_yaml": "Data ke YAML", "data_xml": "Data ke XML", "data_csv": "Data ke CSV",
+    "data_html": "Data ke HTML", "media_mp4": "Video ke MP4", "media_mp4_720": "MP4 720p",
+    "media_remux_mp4": "MP4 Tanpa Ubah", "media_mkv": "Video ke MKV", "media_mov": "Video ke MOV",
+    "media_gif": "Video ke GIF", "media_comp": "Kompres Video", "media_mute": "Bisukan Video",
+    "media_frames_png": "Ekstrak Frame", "tool_clip": "Potong Klip", "media_mp3": "Audio ke MP3",
+    "media_mp3_128": "MP3 128k", "media_wav": "Audio ke WAV", "media_flac": "Audio ke FLAC",
+    "media_m4a": "Audio ke M4A", "media_ogg": "Audio ke OGG", "media_opus": "Audio ke OPUS",
+    "media_audio_copy": "Ekstrak Audio", "media_strip_meta": "Hapus Metadata",
+    "sub_srt": "Subtitle ke SRT", "sub_vtt": "Subtitle ke VTT", "sub_ass": "Subtitle ke ASS",
+    "sub_lrc": "Subtitle ke LRC", "sub_txt": "Subtitle ke TXT", "archive_extract": "Ekstrak Arsip",
+    "zip_pack": "Kompres ZIP", "sevenz_pack": "Kompres 7Z", "rar_pack": "Kompres RAR",
+    "tar_gz_pack": "Kompres TAR.GZ", "tar_pack": "Kompres TAR", "filee_connect": "Kirim via QR",
+    "batch_rename": "Ganti Nama", "file_sha256": "Cek Integritas",
+}
+
+_CATEGORY_LABELS = {
+    "PDF Tools": "PDF", "Tools": "Alat", "Images": "Gambar", "Vector": "Vektor",
+    "Spreadsheets": "Data", "Presentations": "Presentasi", "Documents": "Dokumen",
+    "Subtitles": "Subtitle", "Text": "Teks", "Video": "Video", "Audio": "Audio",
+    "Archives": "Arsip", "Folders": "Folder", "Mixed": "Campuran", "Empty": "Kosong",
+    "PDF": "PDF", "Gambar": "Gambar", "Dokumen": "Dokumen", "Media": "Media",
+    "Arsip": "Arsip", "Data": "Data", "Kompres": "Kompres", "Edit Gambar": "Edit",
+}
+
+_SHORT_LABELS = {
+    "Convert": "Konversi", "Tools": "Alat", "PDF Tools": "PDF",
+    "Edit & Compress": "Edit & Kompres", "Edit & Kompres": "Edit & Kompres",
+    "Kompres & Clean": "Kompres & Bersih",
+    "PDF Edit": "Edit PDF", "Split": "Pisah", "Rot -90°": "Putar Kiri", "Rot +90°": "Putar Kanan",
+    "Kunci PDF": "Kunci PDF", "Buka PDF": "Buka PDF", "Watermark": "Tanda Air", "Nomor Hal": "Nomor Hal",
+    "Ekstrak Gambar": "Ekstrak Gambar", "Crop PDF": "Potong PDF", "Long PNG": "Gambar Panjang",
+    "Merge": "Gabung", "Compress": "Kompres", "Repair PDF": "Perbaiki PDF", "No Meta": "Hapus Metadata",
+    "Trace": "Lacak SVG", "Merge PDF": "Gabung PDF", "Merge PNG": "Gabung PNG", "Merge JPG": "Gabung JPG",
+    "Annotate": "Anotasi", "Crop": "Potong", "Edit": "Edit", "Hide/Blur": "Sensor",
+    "Upscale 2x": "Perbesar 2x", "Upscale 4x": "Perbesar 4x", "50% Size": "Ukuran 50%",
+    "Gray": "Hitam Putih", "Kompres KB": "Target KB", "Kompres+": "Kompres Kecil",
+    "Minify": "Ringkas JSON", "Merge TXT": "Gabung TXT", "Cut Clip": "Potong Klip",
+    "Cut Audio": "Potong Audio", "Compress": "Kompres", "Mute": "Bisukan", "No EXIF": "Hapus Metadata",
+    "Extract": "Ekstrak", "Combine PDF": "Gabung PDF", "Quick PDF": "PDF Cepat",
+    "Kirim QR": "Kirim via QR", "Batch + Pratinjau": "Pratinjau", "Cek Integritas": "Cek File",
+}
+
+_SHORT_SUBS = {
+    "Max ZIP": "Maksimal", "Ultra 7Z": "Maksimal", "Archive": "Arsip", "Store": "Simpan",
+    "Wi-Fi LAN": "Wi-Fi", "Pages": "Halaman", "Lossless": "Asli", "Password": "Sandi",
+    "Unlock": "Buka", "Page #": "Nomor", "Dari PDF": "PDF", "Visual": "Area", "Vertical": "Vertikal",
+    "Full Res": "Ukuran Penuh", "Full HQ": "Kualitas Tinggi", "HQ 98%": "98%", "HQ 95%": "95%",
+    "Word HQ": "Word", "Excel": "Excel", "Slides": "Slide", "Web": "Web", "Extract": "Ekstrak",
+    "Comic": "Komik", "Custom": "Kustom", "Kecilkan": "Kecil", "Perbaiki": "Struktur",
+    "Clean": "Bersih", "Raw": "Asli", "Multi-Res": "Multiukuran", "Mac Icon": "Ikon Mac",
+    "SVG": "SVG", "Coret/Teks": "Coret & Teks", "Teks HQ": "Teks", "Resize/Rot": "Ukuran & Putar",
+    "Censor": "Sensor", "HD Lanczos": "HD", "4K Lanczos": "4K", "Resize": "Ubah Ukuran",
+    "B&W": "Monokrom", "Compact": "Ringkas", "UTF-8": "UTF-8", "Tab": "Tab",
+    "Data": "Data", "Table": "Tabel", "LibreOff": "LibreOffice", "RichText": "Teks Kaya",
+    "Pretty": "Rapi", "Minify": "Ringkas", "Tree": "Struktur", "Document": "Dokumen", "Vector": "Vektor",
+    "Styled": "Bergaya", "Script": "Naskah", "Lyrics": "Lirik", "Trim": "Potong", "CRF 28": "Kecil",
+    "No Audio": "Tanpa Audio", "Concat": "Gabung", "HQ CRF18": "Kualitas Tinggi", "HQ": "Tinggi",
+    "PaletteHQ": "Kualitas Tinggi", "320k": "320k", "Audio Copy": "Salin Audio", "320k HQ": "320k",
+    "320k AAC": "320k", "Vorbis HQ": "Tinggi", "192k": "192k", "Unpack": "Ekstrak",
+    "Atur Urutan": "Urutkan", "Batch + Pratinjau": "Pratinjau", "Cek Integritas": "Cek File",
+}
+
+
+def _clean_action_text(category, chapters, language="id"):
+    """Normalize labels only; action ids and behavior remain unchanged."""
+    for chapter in chapters:
+        chapter["label"] = _SHORT_LABELS.get(chapter.get("label"), chapter.get("label", ""))
+        chapter["sub"] = _SHORT_SUBS.get(chapter.get("sub"), chapter.get("sub", ""))
+        for item in chapter.get("children", []):
+            item["label"] = _SHORT_LABELS.get(item.get("label"), item.get("label", ""))
+            item["sub"] = _SHORT_SUBS.get(item.get("sub"), item.get("sub", ""))
+            item["label"] = ui_text(item["label"], language)
+            item["sub"] = ui_text(item["sub"], language)
+        chapter["label"] = ui_text(chapter.get("label", ""), language)
+        chapter["sub"] = ui_text(chapter.get("sub", ""), language)
+    return ui_text(_CATEGORY_LABELS.get(category, category), language), chapters
+
+
+ALL_PRESET_ACTIONS = [
+    (action_id, _ACTION_LABELS.get(action_id, label), _CATEGORY_LABELS.get(category, category))
+    for action_id, label, category in ALL_PRESET_ACTIONS
+]
+
+
+def preset_actions_for_language(language="id"):
+    """Return localized display labels while retaining stable action IDs."""
+    return [(action_id, ui_text(label, language), category)
+            for action_id, label, category in ALL_PRESET_ACTIONS]
 
 
 def _filter_chapters(cat, chapters, disabled_actions):
@@ -225,9 +350,20 @@ def _filter_chapters(cat, chapters, disabled_actions):
     return (cat, out)
 
 
-def classify_files_chapters(paths, disabled_actions=None, assume_exists=False):
+def classify_files_chapters(paths, disabled_actions=None, assume_exists=False, language="id"):
+    paths = list(paths or [])
     cat, chapters = _classify_files_chapters_raw(paths, assume_exists=assume_exists)
-    return _filter_chapters(cat, chapters, disabled_actions)
+    if cat != "Empty":
+        tools = [
+            {"id": "batch_rename", "label": "Ganti Nama", "sub": "Batch + Pratinjau", "color": "#89B4FA"},
+        ]
+        has_folders = (any(str(path).endswith(("/", "\\")) for path in paths) if assume_exists
+                       else any(os.path.isdir(path) for path in paths))
+        if not has_folders:
+            tools.append({"id": "file_sha256", "label": "SHA-256", "sub": "Cek Integritas", "color": "#94E2D5"})
+        chapters.append(_chap("chap_file_tools", "Kelola File", "#89B4FA", tools))
+    cat, chapters = _filter_chapters(cat, chapters, disabled_actions)
+    return _clean_action_text(cat, chapters, language)
 
 
 def _classify_files_chapters_raw(paths, assume_exists=False):
@@ -286,6 +422,7 @@ def _classify_files_chapters_raw(paths, assume_exists=False):
             {"id": "pdf_unlock", "label": "Buka PDF", "sub": "Unlock", "color": "#A6E3A1"},
             {"id": "pdf_watermark", "label": "Watermark", "sub": "Teks", "color": "#F9E2AF"},
             {"id": "pdf_page_numbers", "label": "Nomor Hal", "sub": "Page #", "color": "#89B4FA"},
+            {"id": "pdf_extract_images", "label": "Ekstrak Gambar", "sub": "Dari PDF", "color": "#94E2D5"},
             {"id": "tool_pdf_crop", "label": "Crop PDF", "sub": "Visual", "color": "#CBA6F7"},
             {"id": "pdf_long_image", "label": "Long PNG", "sub": "Vertical", "color": "#94E2D5"},
         ]

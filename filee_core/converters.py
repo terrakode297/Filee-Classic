@@ -9,6 +9,8 @@ Strictly Python 3.8 compatible.
 import os
 import gc
 import io
+import hashlib
+import codecs
 import re
 import csv
 import time
@@ -146,17 +148,36 @@ def get_engine_status(cfg):
     }
 
 
-def get_unique_output_path(base_dir, stem, ext, overwrite=False):
+def image_compression_extension(path, smart=False, image=None):
+    ext = os.path.splitext(path)[1].lower()
+    if ext in (".gif", ".png", ".webp") or (not smart and ext in (".jpg", ".jpeg")):
+        return ext
+    if image is not None:
+        return ext if getattr(image, "is_animated", False) else ".jpg"
+    if HAS_PIL and ext not in (".jpg", ".jpeg"):
+        try:
+            with Image.open(path) as source:
+                if getattr(source, "is_animated", False):
+                    return ext
+        except (OSError, ValueError):
+            pass
+    return ".jpg"
+
+
+def _output_path_key(path):
+    return os.path.normcase(os.path.realpath(os.path.abspath(path)))
+
+
+def get_unique_output_path(base_dir, stem, ext, overwrite=False, protected_paths=()):
     if ext and not ext.startswith("."):
         ext = "." + ext
-    candidate = os.path.join(base_dir, stem + ext)
-    if overwrite or not os.path.exists(candidate):
-        return candidate
-    idx = 1
+    idx = 0
     while True:
-        cand = os.path.join(base_dir, "{0}_{1}{2}".format(stem, idx, ext))
-        if not os.path.exists(cand):
-            return cand
+        suffix = "_{0}".format(idx) if idx else ""
+        candidate = os.path.join(base_dir, stem + suffix + ext)
+        if ((not protected_paths or _output_path_key(candidate) not in protected_paths)
+                and ((overwrite and not idx) or not os.path.lexists(candidate))):
+            return candidate
         idx += 1
 
 
@@ -168,16 +189,209 @@ def resolve_out_dir(src_path, cfg):
     return os.path.dirname(os.path.abspath(src_path))
 
 
+# Actions whose top-level output can be named without running an external engine.
+_BATCH_FIXED_OUTPUTS = {
+    "img_jpg": ("", ".jpg"), "img_png": ("", ".png"), "img_webp": ("", ".webp"),
+    "img_gif": ("", ".gif"), "img_trace_svg": ("", ".svg"), "img_tiff": ("", ".tiff"),
+    "img_bmp": ("", ".bmp"), "img_ico": ("", ".ico"), "img_icns": ("", ".icns"),
+    "pdf_long_image": ("_long", ".png"), "pdf_to_cbz": ("", ".cbz"),
+    "pdf_to_txt": ("", ".txt"), "pdf_to_md": ("", ".md"), "pdf_to_html": ("", ".html"),
+    "pdf_extract_images": ("_images", ""),
+    "file_sha256": ("", ".sha256"),
+    "pdf_to_xlsx": ("", ".xlsx"), "pdf_to_pptx": ("", ".pptx"), "pdf_to_docx": ("", ".docx"),
+    "pdf_protect": ("_locked", ".pdf"), "pdf_unlock": ("_unlocked", ".pdf"),
+    "pdf_watermark": ("_watermark", ".pdf"), "pdf_page_numbers": ("_numbered", ".pdf"),
+    "pdf_repair": ("_repaired", ".pdf"), "pdf_rotate_left": ("_left", ".pdf"),
+    "pdf_rotate_right": ("_right", ".pdf"), "text_to_pdf": ("", ".pdf"),
+    "text_to_html": ("", ".html"), "text_to_utf8": ("_utf8", ".txt"), "text_to_md": ("", ".md"),
+    "media_mp4": ("", ".mp4"), "media_remux_mp4": ("_remux", ".mp4"), "media_mov": ("", ".mov"),
+    "media_mkv": ("", ".mkv"), "media_mp4_720": ("_720p", ".mp4"), "media_comp": ("_compressed", ".mp4"),
+    "media_gif": ("", ".gif"), "media_audio_copy": ("_audio", ".mka"), "media_mp3": ("", ".mp3"),
+    "media_mp3_128": ("_128k", ".mp3"), "media_wav": ("", ".wav"), "media_flac": ("", ".flac"),
+    "media_m4a": ("", ".m4a"), "media_ogg": ("", ".ogg"), "media_opus": ("", ".opus"),
+    "data_json": ("", ".json"), "data_json_min": (".min", ".json"), "data_yaml": ("", ".yaml"),
+    "data_xml": ("", ".xml"), "data_csv": ("", ".csv"), "data_html": ("", ".html"),
+}
+_BATCH_GROUPED = {
+    "tar_gz_pack": ("", ".tar.gz", "Filee_Archive"), "tar_pack": ("", ".tar", "Filee_Archive"),
+    "pdf_merge": ("_merged", ".pdf", "Filee_Output"), "pdf_merge_order": ("_merged", ".pdf", "Filee_Output"),
+    "img_pdf": ("_combined", ".pdf", "Filee_Output"),
+    "img_merge_pdf_order": ("_combined", ".pdf", "Filee_Output"),
+    "img_merge_vertical": ("_merged", ".png", "Filee_Output"), "img_merge_jpg": ("_merged", ".jpg", "Filee_Output"),
+    "text_merge": ("_merged", ".txt", "Filee_Output"),
+    "media_merge_video": ("_merged", "", "Filee_Output"),
+    "media_merge_audio": ("_merged", "", "Filee_Output"),
+}
+_BATCH_ARCHIVES = {"zip_pack": ".zip", "sevenz_pack": ".7z", "rar_pack": ".rar"}
+
+
+def _conversion_stem(path, stem_map):
+    original = os.path.splitext(os.path.basename(path))[0]
+    mapped = stem_map.get(os.path.abspath(path), "")
+    custom = bool(mapped and str(mapped).strip())
+    return sanitize_filename_stem(mapped, fallback=original) if custom else original, custom
+
+
+def _archive_extract_stem(stem, multipart):
+    if not multipart["is_multipart"]:
+        return stem
+    name = os.path.basename(multipart["first_part"])
+    name = re.sub(r"\.(7z|zip)\.\d{3}$", "", name, flags=re.IGNORECASE)
+    name = re.sub(r"\.part\d+\.rar$", "", name, flags=re.IGNORECASE)
+    name = re.sub(r"\.\d{3}$", "", name)
+    return sanitize_filename_stem(name, fallback=stem)
+
+
+def _batch_file_targets(path, action, stem, custom):
+    ext = os.path.splitext(path)[1].lower()
+    if action == "file_sha256":
+        return [(os.path.basename(path), ".sha256")]
+    if action in ("img_half_size", "img_watermark", "img_upscale_2x", "img_upscale_4x"):
+        suffix = {"img_half_size": "_50", "img_watermark": "_watermark",
+                  "img_upscale_2x": "_2x", "img_upscale_4x": "_4x"}[action]
+        return [(stem + suffix, ext if ext in (".jpg", ".jpeg", ".png", ".webp", ".bmp", ".tiff") else ".png")]
+    if action == "img_grayscale":
+        return [(stem + "_gray", ext if ext in (".jpg", ".jpeg", ".png", ".webp") else ".png")]
+    if action == "strip_metadata":
+        return [(stem + "_clean", ext if ext in (".jpg", ".jpeg", ".png", ".webp", ".pdf") else ".png")]
+    if action in ("media_mute", "media_strip_meta", "media_clip"):
+        return [(stem + {"media_mute": "_muted", "media_strip_meta": "_clean", "media_clip": "_clip"}[action], ext)]
+    if action in ("zip_extract", "archive_extract"):
+        multipart = inspect_multipart_archive(path)
+        if multipart["error"]:
+            raise ValueError(multipart["error"])
+        return [(_archive_extract_stem(stem, multipart), "")]
+    fixed = _BATCH_FIXED_OUTPUTS.get(action)
+    if fixed:
+        return [(stem + fixed[0], fixed[1])]
+    if action in ("svg_pdf", "svg_png", "svg_jpg", "svg_webp", "svg_ico", "svg_tiff", "svg_bmp", "svg_icns"):
+        return [(stem, "." + action[4:])]
+    if action in ("img_compress_smart", "img_compress_custom"):
+        smart = action == "img_compress_smart"
+        return [(stem if custom else stem + ("_compressed" if smart else "_custom"),
+                 image_compression_extension(path, smart=smart))]
+    compression = {"pdf_compress": ("_compressed", ".pdf"), "pdf_compress_strong": ("_compact", ".pdf"),
+                   "pdf_compress_custom": ("_custom", ".pdf"), "img_jpg_comp": ("_70", ".jpg")}
+    if action in compression:
+        suffix, extension = compression[action]
+        return [(stem if custom else stem + suffix, extension)]
+    if action in ("pdf_to_png", "pdf_to_jpg", "pdf_to_tiff", "pdf_to_webp") and HAS_FITZ:
+        with fitz.open(path) as doc:
+            if doc.needs_pass or len(doc) > 5000:
+                return None
+            return [("{0}_page_{1:03d}".format(stem, i + 1), "." + action[7:]) for i in range(len(doc))]
+    return None
+
+
+def batch_preview(files, action, cfg, extra=None):
+    """Build a read-only plan. Leave engine-dependent output explicitly unresolved."""
+    extra = extra or {}
+    overwrite = bool(cfg.get("overwrite_existing", False))
+    custom_dir = str(extra.get("output_dir", "") or "").strip()
+    stem_map = dict(extra.get("stem_map", {}) or {})
+    protected = {_output_path_key(path) for path in files}
+    used = set()
+    requested_before = set()
+    rows = []
+
+    def directory(path):
+        return custom_dir if os.path.isdir(custom_dir) else resolve_out_dir(path, cfg)
+
+    def row(source, destination="", status="ready", detail="Siap", files_on_disk=(), requested=""):
+        signatures = []
+        for existing in files_on_disk:
+            try:
+                st = os.stat(existing)
+                signatures.append((existing, st.st_size, st.st_mtime_ns))
+            except OSError:
+                signatures.append((existing, None, None))
+        rows.append(dict(source=source, destination=destination, status=status, detail=detail,
+                         requested=requested, signatures=tuple(signatures)))
+
+    def plan(source, folder, stem, ext, archive=False):
+        requested = os.path.join(folder, stem + ext)
+        key = _output_path_key(requested)
+        occupied = (find_existing_archive_family(folder, stem, ext) if archive else
+                    ([requested] if os.path.lexists(requested) else []))
+        protected_hit = key in protected or any(_output_path_key(path) in protected for path in occupied)
+        batch_hit = key in used or key in requested_before
+        requested_before.add(key)
+        may_replace = overwrite and not protected_hit and not batch_hit and not os.path.isdir(requested) and bool(ext)
+        blocked = protected | used
+        if archive and not may_replace:
+            chosen = find_safe_archive_stem(folder, stem, ext)
+            sequence = 1
+            while _output_path_key(os.path.join(folder, chosen + ext)) in blocked:
+                chosen = find_safe_archive_stem(folder, "{0}_{1}".format(stem, sequence), ext)
+                sequence += 1
+            destination = os.path.join(folder, chosen + ext)
+        else:
+            destination = get_unique_output_path(folder, stem, ext, may_replace, blocked)
+        used.add(_output_path_key(destination))
+        if destination != requested:
+            status, detail = "renamed", ("File sumber dilindungi" if protected_hit else
+                                           "Nama sama dalam batch" if batch_hit else "Nama sudah dipakai")
+        elif occupied:
+            status, detail = "replace", "File yang ada akan diganti"
+        else:
+            status, detail = "ready", "Siap"
+        if archive and extra.get("split_bytes"):
+            detail += " · dapat terbagi menjadi beberapa volume"
+        row(source, destination, status, detail, occupied, requested)
+
+    missing = {path for path in files if not os.path.exists(path)}
+    for path in files:
+        if path in missing:
+            row(path, status="blocked", detail="File sumber tidak ditemukan")
+    if action in _BATCH_GROUPED or (action in _BATCH_ARCHIVES and extra.get("archive_mode") != "separate"):
+        suffix, ext, fallback = _BATCH_GROUPED.get(action, ("", _BATCH_ARCHIVES.get(action), "Filee_Archive"))
+        stem = str(extra.get("output_stem") or "").strip() or suggest_output_stem(files, suffix, fallback)
+        if files:
+            if action in ("media_merge_video", "media_merge_audio"):
+                ext = os.path.splitext(files[0])[1].lower()
+            plan(tuple(files), directory(files[0]), sanitize_filename_stem(stem, fallback=fallback), ext,
+                 archive=action in _BATCH_ARCHIVES)
+        return rows
+
+    for path in files:
+        if path in missing:
+            continue
+        if action in _BATCH_ARCHIVES:
+            name = os.path.basename(os.path.normpath(path))
+            base = name if os.path.isdir(path) else os.path.splitext(name)[0]
+            stem = sanitize_filename_stem(stem_map.get(os.path.abspath(path), base), fallback="Filee_Archive")
+            plan(path, directory(path), stem, _BATCH_ARCHIVES[action], archive=True)
+            continue
+        stem, custom = _conversion_stem(path, stem_map)
+        try:
+            targets = _batch_file_targets(path, action, stem, custom)
+        except (OSError, RuntimeError, ValueError):
+            targets = None
+        if not targets:
+            row(path, directory(path), "dynamic", "Nama hasil ditentukan saat proses")
+            continue
+        for out_stem, ext in targets:
+            plan(path, directory(path), out_stem, ext)
+    return rows
+
+
 def read_text_smart(path):
     """Reads text with automatic encoding detection (UTF-8, BOM, CP1252, CP949, Latin-1)."""
     with open(path, "rb") as f:
         raw = f.read()
-    for enc in ("utf-8-sig", "utf-8", "utf-16", "cp1252", "cp949", "shift_jis", "latin-1"):
+    # UTF-16/32 without a BOM can silently decode unrelated legacy bytes.
+    if raw.startswith((codecs.BOM_UTF32_LE, codecs.BOM_UTF32_BE)):
+        return raw.decode("utf-32")
+    if raw.startswith((codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)):
+        return raw.decode("utf-16")
+    if raw.startswith(codecs.BOM_UTF8):
+        return raw.decode("utf-8-sig")
+    for encoding in ("utf-8", "cp1252", "cp949", "shift_jis"):
         try:
-            return raw.decode(enc)
-        except Exception:
+            return raw.decode(encoding)
+        except UnicodeDecodeError:
             continue
-    return raw.decode("utf-8", errors="replace")
+    return raw.decode("latin-1")
 
 
 # ---------------------------------------------------------------------------
@@ -683,6 +897,49 @@ def parse_page_ranges(range_str, total_pages):
     return pages
 
 
+def parse_page_groups(group_str, total_pages):
+    """Parse groups such as ``1-3;4-6;8`` into ordered page-index groups."""
+    groups = []
+    for raw in str(group_str or "").split(";"):
+        raw = raw.strip()
+        if raw:
+            pages = parse_page_ranges(raw, total_pages)
+            if pages:
+                groups.append(pages)
+    return groups
+
+
+def parse_bookmark_groups(toc, total_pages, bookmark_level=1, selected_pages=None):
+    """Return ordered page groups starting at PDF outline entries of a level."""
+    try:
+        level = max(1, int(bookmark_level))
+    except (TypeError, ValueError):
+        level = 1
+    starts = []
+    for row in toc or []:
+        if len(row) < 3:
+            continue
+        try:
+            row_level, page_no = int(row[0]), int(row[1])
+        except (TypeError, ValueError):
+            continue
+        if row_level == level and 1 <= page_no <= total_pages:
+            start = page_no - 1
+            if not starts or starts[-1] != start:
+                starts.append(start)
+    starts = sorted(set(starts))
+    if not starts:
+        return []
+    selected = set(range(total_pages) if selected_pages is None else selected_pages)
+    bounds = starts + [total_pages]
+    groups = []
+    for idx in range(len(starts)):
+        group = [page for page in range(bounds[idx], bounds[idx + 1]) if page in selected]
+        if group:
+            groups.append(group)
+    return groups
+
+
 class _ConversionCancelled(Exception):
     """Internal signal raised when the user cancels an active ConversionWorker."""
     pass
@@ -834,6 +1091,155 @@ class ConversionWorker(QThread):
                 duration=durations,
                 loop=loop,
             )
+
+    def _animation_frames(self, image):
+        frames, durations = [], []
+        for index in range(image.n_frames):
+            self._check_cancelled()
+            image.seek(index)
+            image.load()  # WebP exposes timing after decoding the frame.
+            frames.append(image.convert("RGBA"))
+            durations.append(image.info.get("duration"))
+        return frames, durations
+
+    def _animation_encoder(self, image, ext):
+        """Reject candidates whose encoder merged frames or changed timing."""
+        formats = {".gif": "GIF", ".png": "PNG", ".webp": "WEBP"}
+        fmt = formats.get(ext)
+        if fmt is None or image.format != fmt:
+            return None
+
+        loop = image.info.get("loop")
+        default_image = bool(image.info.get("default_image"))
+        original_frames, durations = self._animation_frames(image)
+        if fmt == "PNG" and all(frame.getchannel("A").getextrema() == (255, 255)
+                                for frame in original_frames):
+            original_frames = [frame.convert("RGB") for frame in original_frames]
+        frame_times = durations[1:] if default_image else durations
+        base_options = {}
+        if loop is not None:
+            base_options["loop"] = loop
+        if default_image:
+            base_options["default_image"] = True
+        if any(duration is not None for duration in frame_times):
+            base_options["duration"] = [duration if duration is not None else 0 for duration in frame_times]
+
+        def encode(size, quality):
+            self._check_cancelled()
+            frames = original_frames
+            if size != original_frames[0].size:
+                frames = []
+                for frame in original_frames:
+                    self._check_cancelled()
+                    frames.append(frame.resize(size, Image.LANCZOS))
+            options = dict(base_options)
+            if fmt == "WEBP":
+                options.update(quality=quality, method=4,
+                               lossless=bool(self.cfg.get("webp_lossless", False)))
+            elif fmt == "GIF":
+                options.update(optimize=True, disposal=2)
+            else:
+                options.update(compress_level=9, blend=0, disposal=0)
+
+            buffer = io.BytesIO()
+            try:
+                frames[0].save(buffer, fmt, save_all=True, append_images=frames[1:], **options)
+                buffer.seek(0)
+                with Image.open(buffer) as result:
+                    if (result.n_frames != len(durations) or result.info.get("loop") != loop
+                            or bool(result.info.get("default_image")) != default_image):
+                        return None
+                    for index, expected in enumerate(durations):
+                        self._check_cancelled()
+                        result.seek(index)
+                        result.load()
+                        if result.info.get("duration") != expected:
+                            return None
+            except (OSError, ValueError):
+                return None
+            return buffer.getvalue()
+
+        return encode
+
+    def _search_image_size(self, dimensions, encoder, target, min_quality, use_quality, resize_floor):
+        """Favor the highest feasible resolution, then search quality at that size."""
+        width, height = dimensions
+        smallest = None
+
+        def sample(size, quality):
+            nonlocal smallest
+            self._check_cancelled()
+            data = encoder(size, quality)
+            if data is not None and (smallest is None or len(data) < len(smallest)):
+                smallest = data
+            return data if data is not None and len(data) <= target else None
+
+        maximum_quality = max(95, min_quality) if use_quality else min_quality
+        best = sample(dimensions, maximum_quality)
+        if best is not None:
+            return best
+        low_scale = 1.0
+        if maximum_quality != min_quality:
+            best = sample(dimensions, min_quality)
+        best_size = dimensions
+        if best is None and resize_floor:
+            longest = max(dimensions)
+            minimum_scale = min(1.0, resize_floor / float(longest))
+            high_scale = 1.0
+
+            def scaled(scale):
+                return max(1, round(width * scale)), max(1, round(height * scale))
+
+            for scale in (0.88, 0.76, 0.64, 0.52, 0.42, 0.34, 0.26, 0.20, minimum_scale):
+                scale = max(scale, minimum_scale)
+                if scale >= high_scale:
+                    continue
+                size = scaled(scale)
+                candidate = sample(size, min_quality)
+                if candidate is not None:
+                    low_scale, best, best_size = scale, candidate, size
+                    break
+                high_scale = scale
+            if best is not None:
+                # The coarse probes can land well below the target after a resize.
+                # Refine the scale until the encoded size sits close to the
+                # requested ceiling. Three probes could undershoot by a wide
+                # margin on large images, leaving useful bytes unused.
+                for _ in range(12):
+                    scale = (low_scale + high_scale) / 2.0
+                    size = scaled(scale)
+                    if size == best_size:
+                        break
+                    candidate = sample(size, min_quality)
+                    if candidate is None:
+                        high_scale = scale
+                    else:
+                        low_scale, best, best_size = scale, candidate, size
+
+        if best is None:
+            return smallest
+        lo, hi = min_quality + 1, maximum_quality
+        while lo <= hi:
+            quality = (lo + hi) // 2
+            candidate = sample(best_size, quality)
+            if candidate is None:
+                hi = quality - 1
+            else:
+                lo = quality + 1
+                best = candidate
+        return best
+
+    def _write_image_compression(self, source, destination, extension, data):
+        part = self._make_part_path(destination)
+        same_format = os.path.splitext(source)[1].lower() == extension
+        if same_format and (data is None or len(data) >= os.path.getsize(source)):
+            shutil.copyfile(source, part)
+        elif data is not None:
+            with open(part, "wb") as stream:
+                stream.write(data)
+        else:
+            raise RuntimeError("Kompresi tidak dapat mempertahankan animasi asli.")
+        self._commit_part(part, destination)
 
     def _flatten_to_rgb(self, img, bg_color=(255, 255, 255)):
         if img.mode in ("RGBA", "LA") or (img.mode == "P" and "transparency" in img.info):
@@ -1454,7 +1860,7 @@ class ConversionWorker(QThread):
             return new_stem + bname[len(old_stem):]
         return bname
 
-    def _pack_single_archive_unit(self, fmt, items, out_dir, stem, overwrite, opts):
+    def _pack_single_archive_unit(self, fmt, items, out_dir, stem, overwrite, opts, reserved_outputs=()):
         """
         Packs `items` into one archive (or multipart volume set) of format 'zip', '7z', or 'rar':
         - Writes and verifies inside a same-filesystem temp work_dir inside out_dir.
@@ -1644,6 +2050,11 @@ class ConversionWorker(QThread):
             # --- COMMIT PHASE (After creation & verification succeeded inside work_dir) ---
             self._check_cancelled()
             commit_stem = target_stem
+            inputs = {_output_path_key(path) for path in self.files}
+            inputs.update(_output_path_key(path) for path in reserved_outputs)
+            if overwrite and any(_output_path_key(path) in inputs
+                                 for path in find_existing_archive_family(out_dir, commit_stem, ext)):
+                overwrite = False
             if not overwrite:
                 # Pre-commit TOCTOU re-check: ensure nothing appeared in out_dir while packing
                 if find_existing_archive_family(out_dir, commit_stem, ext):
@@ -1728,6 +2139,15 @@ class ConversionWorker(QThread):
         }
 
     def run(self):
+        protected_paths = {_output_path_key(path) for path in self.files}
+        seen_outputs = 0
+
+        def output_path(directory, stem, ext, overwrite=False):
+            nonlocal seen_outputs
+            protected_paths.update(_output_path_key(path) for path in created_files[seen_outputs:])
+            seen_outputs = len(created_files)
+            return get_unique_output_path(directory, stem, ext, overwrite, protected_paths)
+
         overwrite = bool(self.cfg.get("overwrite_existing", False))
         custom_out_dir = str(self.extra.get("output_dir", "") or "").strip()
         if custom_out_dir and os.path.isdir(custom_out_dir):
@@ -1740,6 +2160,9 @@ class ConversionWorker(QThread):
 
         try:
             aid = self.action_id
+            reviewed = self.extra.get("batch_review")
+            if reviewed is not None and batch_preview(self.files, aid, self.cfg, self.extra) != reviewed:
+                raise RuntimeError("Pratinjau batch berubah. Buka ulang pratinjau sebelum menjalankan.")
 
             # --- BATCH ACTIONS ---
             if aid in ("zip_pack", "sevenz_pack", "rar_pack"):
@@ -1757,7 +2180,8 @@ class ConversionWorker(QThread):
                         default_s = os.path.basename(os.path.normpath(item)) if os.path.isdir(item) else os.path.splitext(os.path.basename(item))[0]
                         item_stem = stem_map.get(os.path.abspath(item), default_s)
                         last_out_dir = item_out_dir
-                        vols, rep = self._pack_single_archive_unit(fmt, [item], item_out_dir, item_stem, overwrite, self.extra)
+                        vols, rep = self._pack_single_archive_unit(
+                            fmt, [item], item_out_dir, item_stem, overwrite, self.extra, created_files)
                         created_files.extend(vols)
                         arc_reports.append(rep)
                 else:
@@ -1775,7 +2199,7 @@ class ConversionWorker(QThread):
                 ext = ".tar.gz" if aid == "tar_gz_pack" else ".tar"
                 mode = "w:gz" if aid == "tar_gz_pack" else "w"
                 out_stem = str(self.extra.get("output_stem", "") or "").strip() or suggest_output_stem(self.files, fallback="Filee_Archive")
-                out_tar = get_unique_output_path(last_out_dir, sanitize_filename_stem(out_stem), ext, overwrite)
+                out_tar = output_path(last_out_dir, sanitize_filename_stem(out_stem), ext, overwrite)
                 part_tar = self._make_part_path(out_tar)
                 entries = self._build_collision_free_entries(self.files, folder_structure=str(self.extra.get("folder_structure", "keep")))
                 with tarfile.open(part_tar, mode) as tf:
@@ -1790,7 +2214,7 @@ class ConversionWorker(QThread):
                 if not HAS_FITZ:
                     raise RuntimeError("PyMuPDF (fitz) tidak tersedia.")
                 out_stem = str(self.extra.get("output_stem", "") or "").strip() or suggest_output_stem(self.files, default_suffix="_merged")
-                out_pdf = get_unique_output_path(last_out_dir, sanitize_filename_stem(out_stem), ".pdf", overwrite)
+                out_pdf = output_path(last_out_dir, sanitize_filename_stem(out_stem), ".pdf", overwrite)
                 part_pdf = self._make_part_path(out_pdf)
                 merged = fitz.open()
                 try:
@@ -1812,7 +2236,7 @@ class ConversionWorker(QThread):
             elif aid in ("img_pdf", "img_merge_pdf_order"):
                 default_suf = "_combined" if len(self.files) > 1 else ""
                 out_stem = str(self.extra.get("output_stem", "") or "").strip() or suggest_output_stem(self.files, default_suffix=default_suf)
-                out_pdf = get_unique_output_path(last_out_dir, sanitize_filename_stem(out_stem), ".pdf", overwrite)
+                out_pdf = output_path(last_out_dir, sanitize_filename_stem(out_stem), ".pdf", overwrite)
                 part_pdf = self._make_part_path(out_pdf)
                 self.progress_changed.emit(25, "Menyusun PDF Resolusi Penuh...")
                 self._images_to_lossless_pdf(self.files, part_pdf)
@@ -1843,11 +2267,11 @@ class ConversionWorker(QThread):
                 out_stem = str(self.extra.get("output_stem", "") or "").strip() or suggest_output_stem(self.files, default_suffix="_merged")
                 safe_s = sanitize_filename_stem(out_stem)
                 if aid == "img_merge_jpg":
-                    out_p = get_unique_output_path(last_out_dir, safe_s, ".jpg", overwrite)
+                    out_p = output_path(last_out_dir, safe_s, ".jpg", overwrite)
                     part_p = self._make_part_path(out_p)
                     self._save_jpg_hq(canvas, part_p)
                 else:
-                    out_p = get_unique_output_path(last_out_dir, safe_s, ".png", overwrite)
+                    out_p = output_path(last_out_dir, safe_s, ".png", overwrite)
                     part_p = self._make_part_path(out_p)
                     self._save_png_lossless(canvas, part_p)
                 canvas.close()
@@ -1857,7 +2281,7 @@ class ConversionWorker(QThread):
 
             elif aid == "text_merge":
                 out_stem = str(self.extra.get("output_stem", "") or "").strip() or suggest_output_stem(self.files, default_suffix="_merged")
-                out_p = get_unique_output_path(last_out_dir, sanitize_filename_stem(out_stem), ".txt", overwrite)
+                out_p = output_path(last_out_dir, sanitize_filename_stem(out_stem), ".txt", overwrite)
                 part_p = self._make_part_path(out_p)
                 chunks = []
                 for p in self.files:
@@ -1871,10 +2295,10 @@ class ConversionWorker(QThread):
             elif aid in ("media_merge_video", "media_merge_audio"):
                 ffmpeg = find_ffmpeg(self.cfg)
                 if not ffmpeg:
-                    raise RuntimeError("ffmpeg.exe tidak ditemukan.")
+                    raise RuntimeError("FFmpeg tidak ditemukan.")
                 ext = os.path.splitext(self.files[0])[1].lower()
                 out_stem = str(self.extra.get("output_stem", "") or "").strip() or suggest_output_stem(self.files, default_suffix="_merged")
-                out_p = get_unique_output_path(last_out_dir, sanitize_filename_stem(out_stem), ext, overwrite)
+                out_p = output_path(last_out_dir, sanitize_filename_stem(out_stem), ext, overwrite)
                 self._register_temp_artifact(out_p)
                 fd, lst_file = tempfile.mkstemp(prefix="filee_concat_", suffix=".txt")
                 try:
@@ -1904,15 +2328,75 @@ class ConversionWorker(QThread):
                     bname = os.path.basename(src)
                     stem, ext_in = os.path.splitext(bname)
                     ext_in = ext_in.lower()
-                    mapped_stem = stem_map.get(os.path.abspath(src), "")
-                    has_custom_stem = bool(mapped_stem and str(mapped_stem).strip())
-                    if has_custom_stem:
-                        stem = sanitize_filename_stem(mapped_stem, fallback=stem)
+                    stem, has_custom_stem = _conversion_stem(src, stem_map)
                     out_dir = custom_out_dir if (custom_out_dir and os.path.isdir(custom_out_dir)) else resolve_out_dir(src, self.cfg)
                     last_out_dir = out_dir
                     self.progress_changed.emit(pct, bname)
+                    self._check_cancelled()
 
                     try:
+                        if aid == "file_sha256":
+                            if not os.path.isfile(src):
+                                raise RuntimeError("Checksum SHA-256 hanya dapat dibuat untuk file, bukan folder.")
+                            digest = hashlib.sha256()
+                            temp_checksum = None
+                            read_bytes = 0
+                            try:
+                                with open(src, "rb") as source_file:
+                                    before = os.fstat(source_file.fileno())
+                                    total_bytes = before.st_size
+                                    while True:
+                                        self._check_cancelled()
+                                        chunk = source_file.read(1024 * 1024)
+                                        if not chunk:
+                                            break
+                                        digest.update(chunk)
+                                        read_bytes += len(chunk)
+                                        if total_bytes:
+                                            self.progress_changed.emit(
+                                                min(95, int(5 + 90 * read_bytes / total_bytes)),
+                                                "SHA-256: " + bname,
+                                            )
+                                    after = os.fstat(source_file.fileno())
+                                current = os.stat(src)
+                                def file_signature(stat_result):
+                                    mtime_ns = getattr(stat_result, "st_mtime_ns", None)
+                                    if mtime_ns is None:
+                                        mtime_ns = int(getattr(stat_result, "st_mtime", 0) * 1000000000)
+                                    return (stat_result.st_size, mtime_ns,
+                                            getattr(stat_result, "st_ino", 0), getattr(stat_result, "st_dev", 0))
+                                if file_signature(before) != file_signature(after) or file_signature(after) != file_signature(current):
+                                    raise RuntimeError("File berubah saat SHA-256 dihitung; jalankan ulang setelah file stabil.")
+                                self._check_cancelled()
+                                out_p = output_path(out_dir, bname, ".sha256", overwrite)
+                                fd, temp_checksum = tempfile.mkstemp(prefix=".filee_sha256_", suffix=".tmp", dir=out_dir)
+                                self._register_temp_artifact(temp_checksum)
+                                try:
+                                    with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as checksum_file:
+                                        checksum_file.write("{0} *{1}\n".format(digest.hexdigest(), bname))
+                                        checksum_file.flush()
+                                        os.fsync(checksum_file.fileno())
+                                    self._check_cancelled()
+                                    if overwrite:
+                                        os.replace(temp_checksum, out_p)
+                                    else:
+                                        os.rename(temp_checksum, out_p)
+                                    self._unregister_temp_artifact(temp_checksum)
+                                    temp_checksum = None
+                                finally:
+                                    if temp_checksum and os.path.exists(temp_checksum):
+                                        try:
+                                            os.remove(temp_checksum)
+                                        except OSError:
+                                            pass
+                                    if temp_checksum:
+                                        self._unregister_temp_artifact(temp_checksum)
+                                created_files.append(out_p)
+                            finally:
+                                if temp_checksum:
+                                    self._unregister_temp_artifact(temp_checksum)
+                            continue
+
                         # 1. IMAGES (Full Quality / Lossless by default)
                         if aid in (
                             "img_jpg", "img_jpg_comp", "img_compress_smart", "img_compress_custom", "img_png", "img_webp", "img_gif", "img_trace_svg",
@@ -1925,7 +2409,7 @@ class ConversionWorker(QThread):
                                     raise RuntimeError("PyMuPDF tidak tersedia.")
                                 doc = fitz.open(src)
                                 doc.set_metadata({})
-                                out_p = get_unique_output_path(out_dir, stem + "_clean", ".pdf", overwrite)
+                                out_p = output_path(out_dir, stem + "_clean", ".pdf", overwrite)
                                 doc.save(out_p, garbage=3, deflate=True)
                                 doc.close()
                                 created_files.append(out_p)
@@ -1933,22 +2417,29 @@ class ConversionWorker(QThread):
 
                             im = self._open_image_any(src)
                             if aid == "img_jpg":
-                                out_p = get_unique_output_path(out_dir, stem, ".jpg", overwrite)
+                                out_p = output_path(out_dir, stem, ".jpg", overwrite)
                                 self._save_jpg_hq(im, out_p)
                             elif aid == "img_jpg_comp":
-                                out_p = get_unique_output_path(out_dir, stem if has_custom_stem else (stem + "_70"), ".jpg", overwrite)
+                                out_p = output_path(out_dir, stem if has_custom_stem else (stem + "_70"), ".jpg", overwrite)
                                 self._save_jpg_hq(im, out_p, quality=int(self.cfg.get("jpeg_compress_quality", 70)))
                             elif aid == "img_compress_smart":
                                 smart_stem = stem if has_custom_stem else (stem + "_compressed")
-                                if ext_in == ".png":
-                                    out_p = get_unique_output_path(out_dir, smart_stem, ".png", overwrite)
+                                if self._is_animated_image(im):
+                                    out_ext = image_compression_extension(src, smart=True, image=im)
+                                    out_p = output_path(out_dir, smart_stem, out_ext, overwrite)
+                                    encoder = self._animation_encoder(im, out_ext)
+                                    data = encoder(im.size, 75) if encoder is not None else None
+                                    im.close()
+                                    self._write_image_compression(src, out_p, out_ext, data)
+                                elif ext_in == ".png":
+                                    out_p = output_path(out_dir, smart_stem, ".png", overwrite)
                                     q_im = im.convert("RGBA").quantize(colors=256, method=Image.FASTOCTREE)
                                     q_im.save(out_p, "PNG", optimize=True)
                                 elif ext_in == ".webp":
-                                    out_p = get_unique_output_path(out_dir, smart_stem, ".webp", overwrite)
+                                    out_p = output_path(out_dir, smart_stem, ".webp", overwrite)
                                     im.save(out_p, "WEBP", quality=75, method=6)
                                 else:
-                                    out_p = get_unique_output_path(out_dir, smart_stem, ".jpg", overwrite)
+                                    out_p = output_path(out_dir, smart_stem, ".jpg", overwrite)
                                     self._save_jpg_hq(im, out_p, quality=75, strip_meta=True)
                             elif aid == "img_compress_custom":
                                 target_bytes = int(self.extra.get("target_bytes", 300 * 1024))
@@ -1959,69 +2450,43 @@ class ConversionWorker(QThread):
                                 aggressive_pass = (priority == "size_harder")
                                 default_min_q = 80 if anti_pecah else (35 if aggressive_pass else 55)
                                 min_q = int(self.extra.get("min_quality", default_min_q))
-                                orig_bytes = os.path.getsize(src) if os.path.isfile(src) else 0
-                                out_ext = ext_in if ext_in in (".jpg", ".jpeg", ".png", ".webp") else ".jpg"
+                                orig_bytes = os.path.getsize(src)
+                                out_ext = image_compression_extension(src, image=im)
                                 out_stem_use = stem if has_custom_stem else (stem + "_custom")
-                                out_p = get_unique_output_path(out_dir, out_stem_use, out_ext, overwrite)
+                                out_p = output_path(out_dir, out_stem_use, out_ext, overwrite)
 
-                                def _encode_img_buf(pil_obj, q_val):
+                                def encode_static(size, quality):
                                     buf = io.BytesIO()
+                                    pil_obj = im if size == im.size else im.resize(size, Image.LANCZOS)
                                     if out_ext == ".png":
-                                        q_im = pil_obj.convert("RGBA").quantize(colors=256, method=Image.FASTOCTREE)
-                                        q_im.save(buf, "PNG", optimize=True)
+                                        if not anti_pecah:
+                                            pil_obj = pil_obj.convert("RGBA").quantize(colors=256, method=Image.FASTOCTREE)
+                                        pil_obj.save(buf, "PNG", optimize=True)
+                                    elif out_ext == ".gif":
+                                        pil_obj.save(buf, "GIF", optimize=True)
                                     elif out_ext == ".webp":
-                                        pil_obj.save(buf, "WEBP", quality=q_val, method=6)
+                                        pil_obj.save(buf, "WEBP", quality=quality, method=6)
                                     else:
-                                        kw = {"quality": q_val, "optimize": True}
-                                        if q_val >= 85:
+                                        kw = {"quality": quality, "optimize": True}
+                                        if quality >= 85:
                                             kw["subsampling"] = 0
                                         self._flatten_to_rgb(pil_obj).save(buf, "JPEG", **kw)
                                     return buf.getvalue()
 
+                                encoder = (self._animation_encoder(im, out_ext)
+                                           if self._is_animated_image(im) else encode_static)
                                 best_bytes = None
-                                if out_ext != ".png":
-                                    lo, hi = min_q, 94
-                                    while lo <= hi:
-                                        self._check_cancelled()
-                                        mid = (lo + hi) // 2
-                                        cand = _encode_img_buf(im, mid)
-                                        if len(cand) <= target_bytes:
-                                            best_bytes = cand
-                                            lo = mid + 1
-                                        else:
-                                            hi = mid - 1
-                                else:
-                                    cand = _encode_img_buf(im, 90)
-                                    if len(cand) <= target_bytes:
-                                        best_bytes = cand
-
-                                if best_bytes is None:
-                                    scales = (
-                                        (0.90, 0.82, 0.74, 0.66, 0.58, 0.50)
-                                        if anti_pecah else
-                                        (0.88, 0.76, 0.64, 0.52, 0.42, 0.34, 0.26, 0.20)
-                                    )
-                                    min_dim_floor = 480 if anti_pecah else (160 if aggressive_pass else 240)
-                                    last_cand = _encode_img_buf(im, min_q)
-                                    for sc in scales:
-                                        self._check_cancelled()
-                                        nw = max(1, int(im.width * sc))
-                                        nh = max(1, int(im.height * sc))
-                                        if max(nw, nh) < min_dim_floor and max(im.width, im.height) >= min_dim_floor:
-                                            break
-                                        resized = im.resize((nw, nh), Image.LANCZOS)
-                                        cand = _encode_img_buf(resized, min_q)
-                                        last_cand = cand
-                                        if len(cand) <= target_bytes:
-                                            best_bytes = cand
-                                            break
-                                    if best_bytes is None:
-                                        best_bytes = last_cand
-
-                                part_p = self._make_part_path(out_p)
-                                with open(part_p, "wb") as f:
-                                    f.write(best_bytes)
-                                self._commit_part(part_p, out_p)
+                                if encoder is not None:
+                                    # Both modes can reach the requested size. Quality priority
+                                    # first tries the full resolution down to min_quality; only
+                                    # then does it resize as little as possible. Size priority is
+                                    # more aggressive about quality, but also searches fully.
+                                    floor = 1
+                                    best_bytes = self._search_image_size(
+                                        im.size, encoder, target_bytes, min_q,
+                                        out_ext in (".jpg", ".jpeg", ".webp"), floor)
+                                im.close()
+                                self._write_image_compression(src, out_p, out_ext, best_bytes)
                                 actual_bytes = os.path.getsize(out_p)
                                 comp_reports.append({
                                     "src": src,
@@ -2035,13 +2500,13 @@ class ConversionWorker(QThread):
                                     "is_pdf": False,
                                 })
                             elif aid == "img_png":
-                                out_p = get_unique_output_path(out_dir, stem, ".png", overwrite)
+                                out_p = output_path(out_dir, stem, ".png", overwrite)
                                 if self._is_animated_image(im):
                                     self._save_animated_image(im, out_p, "PNG")
                                 else:
                                     self._save_png_lossless(im, out_p)
                             elif aid == "img_webp":
-                                out_p = get_unique_output_path(out_dir, stem, ".webp", overwrite)
+                                out_p = output_path(out_dir, stem, ".webp", overwrite)
                                 if self._is_animated_image(im):
                                     self._save_animated_image(im, out_p, "WEBP")
                                 else:
@@ -2052,13 +2517,13 @@ class ConversionWorker(QThread):
                                         method=4,
                                     )
                             elif aid == "img_gif":
-                                out_p = get_unique_output_path(out_dir, stem, ".gif", overwrite)
+                                out_p = output_path(out_dir, stem, ".gif", overwrite)
                                 if self._is_animated_image(im):
                                     self._save_animated_image(im, out_p, "GIF")
                                 else:
                                     im.convert("RGBA").save(out_p, "GIF")
                             elif aid == "img_trace_svg":
-                                out_p = get_unique_output_path(out_dir, stem, ".svg", overwrite)
+                                out_p = output_path(out_dir, stem, ".svg", overwrite)
                                 q_im = im.convert("RGBA")
                                 if max(q_im.width, q_im.height) > 256:
                                     q_im.thumbnail((256, 256), Image.LANCZOS)
@@ -2091,17 +2556,17 @@ class ConversionWorker(QThread):
                                     sf.write(svg_doc)
 
                             elif aid == "img_tiff":
-                                out_p = get_unique_output_path(out_dir, stem, ".tiff", overwrite)
+                                out_p = output_path(out_dir, stem, ".tiff", overwrite)
                                 im.save(out_p, "TIFF", compression="tiff_deflate")
                             elif aid == "img_bmp":
-                                out_p = get_unique_output_path(out_dir, stem, ".bmp", overwrite)
+                                out_p = output_path(out_dir, stem, ".bmp", overwrite)
                                 self._flatten_to_rgb(im).save(out_p, "BMP")
                             elif aid == "img_ico":
-                                out_p = get_unique_output_path(out_dir, stem, ".ico", overwrite)
+                                out_p = output_path(out_dir, stem, ".ico", overwrite)
                                 ico_sizes = [(16, 16), (24, 24), (32, 32), (48, 48), (64, 64), (128, 128), (256, 256)]
                                 im.convert("RGBA").save(out_p, format="ICO", sizes=ico_sizes)
                             elif aid == "img_icns":
-                                out_p = get_unique_output_path(out_dir, stem, ".icns", overwrite)
+                                out_p = output_path(out_dir, stem, ".icns", overwrite)
                                 im.convert("RGBA").save(out_p, format="ICNS")
                             elif aid in ("img_upscale_2x", "img_upscale_4x"):
                                 scale = 4 if aid == "img_upscale_4x" else 2
@@ -2109,7 +2574,7 @@ class ConversionWorker(QThread):
                                 up = self._fast_upscale_image(im, scale)
                                 self.progress_changed.emit(75, "Menyimpan hasil HD...")
                                 out_ext = ext_in if ext_in in (".jpg", ".jpeg", ".png", ".webp", ".bmp", ".tiff") else ".png"
-                                out_p = get_unique_output_path(out_dir, "{0}_{1}x".format(stem, scale), out_ext, overwrite)
+                                out_p = output_path(out_dir, "{0}_{1}x".format(stem, scale), out_ext, overwrite)
                                 if out_ext in (".jpg", ".jpeg"):
                                     self._save_jpg_hq(up, out_p)
                                 elif out_ext == ".webp":
@@ -2194,7 +2659,7 @@ class ConversionWorker(QThread):
 
                                 merged = Image.alpha_composite(base_rgba, overlay)
                                 out_ext = ext_in if ext_in in (".jpg", ".jpeg", ".png", ".webp", ".bmp", ".tiff") else ".png"
-                                out_p = get_unique_output_path(out_dir, stem + "_watermark", out_ext, overwrite)
+                                out_p = output_path(out_dir, stem + "_watermark", out_ext, overwrite)
                                 if out_ext in (".jpg", ".jpeg"):
                                     self._save_jpg_hq(merged.convert("RGB"), out_p)
                                 elif out_ext == ".webp":
@@ -2210,7 +2675,7 @@ class ConversionWorker(QThread):
                                 new_h = max(1, im.height // 2)
                                 resized = im.resize((new_w, new_h), Image.LANCZOS)
                                 out_ext = ext_in if ext_in in (".jpg", ".jpeg", ".png", ".webp", ".bmp", ".tiff") else ".png"
-                                out_p = get_unique_output_path(out_dir, stem + "_50", out_ext, overwrite)
+                                out_p = output_path(out_dir, stem + "_50", out_ext, overwrite)
                                 if out_ext in (".jpg", ".jpeg"):
                                     self._save_jpg_hq(resized, out_p)
                                 else:
@@ -2218,7 +2683,7 @@ class ConversionWorker(QThread):
                             elif aid == "img_grayscale":
                                 gray = ImageOps.grayscale(im)
                                 out_ext = ext_in if ext_in in (".jpg", ".jpeg", ".png", ".webp") else ".png"
-                                out_p = get_unique_output_path(out_dir, stem + "_gray", out_ext, overwrite)
+                                out_p = output_path(out_dir, stem + "_gray", out_ext, overwrite)
                                 if out_ext in (".jpg", ".jpeg"):
                                     gray.save(out_p, "JPEG", quality=int(self.cfg.get("jpeg_quality", 98)), optimize=True)
                                 else:
@@ -2227,7 +2692,7 @@ class ConversionWorker(QThread):
                                 src_im = im.convert("RGBA") if im.mode in ("P", "PA", "LA") else im
                                 clean = Image.frombytes(src_im.mode, src_im.size, src_im.tobytes())
                                 out_ext = ext_in if ext_in in (".jpg", ".jpeg", ".png", ".webp") else ".png"
-                                out_p = get_unique_output_path(out_dir, stem + "_clean", out_ext, overwrite)
+                                out_p = output_path(out_dir, stem + "_clean", out_ext, overwrite)
                                 if out_ext in (".jpg", ".jpeg"):
                                     self._save_jpg_hq(clean, out_p, strip_meta=True)
                                 elif out_ext == ".webp":
@@ -2241,32 +2706,32 @@ class ConversionWorker(QThread):
                         # 2. SVG VECTOR
                         elif aid.startswith("svg_"):
                             if aid == "svg_pdf":
-                                out_p = get_unique_output_path(out_dir, stem, ".pdf", overwrite)
+                                out_p = output_path(out_dir, stem, ".pdf", overwrite)
                                 self._svg_to_vector_pdf(src, out_p)
                                 created_files.append(out_p)
                             else:
                                 qimg = self._render_svg_qimage(src)
                                 if aid == "svg_png":
-                                    out_p = get_unique_output_path(out_dir, stem, ".png", overwrite)
+                                    out_p = output_path(out_dir, stem, ".png", overwrite)
                                     qimg.save(out_p, "PNG")
                                 elif aid == "svg_jpg":
-                                    out_p = get_unique_output_path(out_dir, stem, ".jpg", overwrite)
+                                    out_p = output_path(out_dir, stem, ".jpg", overwrite)
                                     self._save_jpg_hq(self._qimage_to_pil(qimg), out_p)
                                 elif aid == "svg_webp":
-                                    out_p = get_unique_output_path(out_dir, stem, ".webp", overwrite)
+                                    out_p = output_path(out_dir, stem, ".webp", overwrite)
                                     self._qimage_to_pil(qimg).save(out_p, "WEBP", quality=int(self.cfg.get("webp_quality", 95)), method=6)
                                 elif aid == "svg_ico":
-                                    out_p = get_unique_output_path(out_dir, stem, ".ico", overwrite)
+                                    out_p = output_path(out_dir, stem, ".ico", overwrite)
                                     ico_sizes = [(16, 16), (24, 24), (32, 32), (48, 48), (64, 64), (128, 128), (256, 256)]
                                     self._qimage_to_pil(qimg).save(out_p, format="ICO", sizes=ico_sizes)
                                 elif aid == "svg_tiff":
-                                    out_p = get_unique_output_path(out_dir, stem, ".tiff", overwrite)
+                                    out_p = output_path(out_dir, stem, ".tiff", overwrite)
                                     self._qimage_to_pil(qimg).save(out_p, "TIFF", compression="tiff_deflate")
                                 elif aid == "svg_bmp":
-                                    out_p = get_unique_output_path(out_dir, stem, ".bmp", overwrite)
+                                    out_p = output_path(out_dir, stem, ".bmp", overwrite)
                                     self._flatten_to_rgb(self._qimage_to_pil(qimg)).save(out_p, "BMP")
                                 elif aid == "svg_icns":
-                                    out_p = get_unique_output_path(out_dir, stem, ".icns", overwrite)
+                                    out_p = output_path(out_dir, stem, ".icns", overwrite)
                                     self._qimage_to_pil(qimg).save(out_p, format="ICNS")
                                 created_files.append(out_p)
 
@@ -2289,7 +2754,7 @@ class ConversionWorker(QThread):
                                     page = doc.load_page(pno)
                                     pil_im = self._render_pdf_page_pil(page, dpi)
                                     pstem = "{0}_page_{1:03d}".format(stem, pno + 1)
-                                    out_p = get_unique_output_path(out_dir, pstem, ext_out, overwrite)
+                                    out_p = output_path(out_dir, pstem, ext_out, overwrite)
                                     if aid == "pdf_to_jpg":
                                         self._save_jpg_hq(pil_im, out_p)
                                     elif aid == "pdf_to_png":
@@ -2306,6 +2771,47 @@ class ConversionWorker(QThread):
                                     created_files.append(out_p)
                                 doc.close()
 
+                            elif aid == "pdf_extract_images":
+                                doc = fitz.open(src)
+                                if doc.needs_pass:
+                                    doc.close()
+                                    raise RuntimeError("PDF ini terkunci. Buka kuncinya sebelum mengekstrak gambar.")
+                                sub_dir = output_path(out_dir, stem + "_images", "", overwrite)
+                                extracted = []
+                                seen_xrefs = set()
+                                try:
+                                    for pno in range(len(doc)):
+                                        self._check_cancelled()
+                                        page = doc.load_page(pno)
+                                        for image_info in page.get_images(full=True):
+                                            xref = int(image_info[0])
+                                            if xref <= 0 or xref in seen_xrefs:
+                                                continue
+                                            seen_xrefs.add(xref)
+                                            data = doc.extract_image(xref)
+                                            image_bytes = data.get("image")
+                                            if not image_bytes:
+                                                continue
+                                            ext = str(data.get("ext", "bin")).lower()
+                                            if not re.match(r"^[a-z0-9]{1,8}$", ext):
+                                                ext = "bin"
+                                            extracted.append((pno + 1, ext, image_bytes))
+                                    if not extracted:
+                                        raise RuntimeError("PDF ini tidak memiliki gambar tertanam yang dapat diekstrak.")
+                                    os.makedirs(sub_dir, exist_ok=True)
+                                    for image_no, item in enumerate(extracted, 1):
+                                        self._check_cancelled()
+                                        page_no, ext, image_bytes = item
+                                        out_p = os.path.join(
+                                            sub_dir,
+                                            "{0}_image_{1:03d}_p{2:03d}.{3}".format(stem, image_no, page_no, ext),
+                                        )
+                                        with open(out_p, "wb") as image_file:
+                                            image_file.write(image_bytes)
+                                        created_files.append(out_p)
+                                finally:
+                                    doc.close()
+
                             elif aid == "pdf_long_image":
                                 doc = fitz.open(src)
                                 pages_im = [self._render_pdf_page_pil(doc.load_page(i), dpi) for i in range(len(doc))]
@@ -2318,13 +2824,13 @@ class ConversionWorker(QThread):
                                     for im in pages_im:
                                         canvas.paste(im, ((max_w - im.width) // 2, y))
                                         y += im.height
-                                    out_p = get_unique_output_path(out_dir, stem + "_long", ".png", overwrite)
+                                    out_p = output_path(out_dir, stem + "_long", ".png", overwrite)
                                     self._save_png_lossless(canvas, out_p)
                                     created_files.append(out_p)
 
                             elif aid == "pdf_to_cbz":
                                 doc = fitz.open(src)
-                                out_p = get_unique_output_path(out_dir, stem, ".cbz", overwrite)
+                                out_p = output_path(out_dir, stem, ".cbz", overwrite)
                                 with zipfile.ZipFile(out_p, "w", zipfile.ZIP_STORED) as zf:
                                     for pno in range(len(doc)):
                                         pil_im = self._render_pdf_page_pil(doc.load_page(pno), dpi)
@@ -2345,7 +2851,7 @@ class ConversionWorker(QThread):
                                     else:
                                         pages_txt.append(ptxt)
                                 doc.close()
-                                out_p = get_unique_output_path(out_dir, stem, ".txt", overwrite)
+                                out_p = output_path(out_dir, stem, ".txt", overwrite)
                                 with open(out_p, "w", encoding="utf-8") as f:
                                     f.write("\n\n".join(pages_txt))
                                 created_files.append(out_p)
@@ -2389,7 +2895,7 @@ class ConversionWorker(QThread):
                                             else:
                                                 md_blocks.append(txt_line)
                                 doc.close()
-                                out_p = get_unique_output_path(out_dir, stem, ".md", overwrite)
+                                out_p = output_path(out_dir, stem, ".md", overwrite)
                                 with open(out_p, "w", encoding="utf-8") as f:
                                     f.write("\n\n".join(md_blocks))
                                 created_files.append(out_p)
@@ -2401,7 +2907,7 @@ class ConversionWorker(QThread):
                                     p_html = doc.load_page(i).get_text("html")
                                     page_divs.append('<div class="pdf-page">{0}</div>'.format(p_html))
                                 doc.close()
-                                out_p = get_unique_output_path(out_dir, stem, ".html", overwrite)
+                                out_p = output_path(out_dir, stem, ".html", overwrite)
                                 html_doc = (
                                     "<!DOCTYPE html><html><head><meta charset='utf-8'>"
                                     "<style>body{background:#e5e7eb;margin:0;padding:24px;font-family:'Segoe UI',sans-serif;}"
@@ -2440,7 +2946,7 @@ class ConversionWorker(QThread):
                                 doc.close()
                                 if not all_rows:
                                     all_rows = [["PDF tanpa teks/tabel terdeteksi"]]
-                                out_p = get_unique_output_path(out_dir, stem, ".xlsx", overwrite)
+                                out_p = output_path(out_dir, stem, ".xlsx", overwrite)
                                 write_xlsx_from_rows(all_rows, out_p)
                                 created_files.append(out_p)
 
@@ -2454,12 +2960,12 @@ class ConversionWorker(QThread):
                                     pil_im.save(buf, "PNG", optimize=True)
                                     slide_items.append((buf.getvalue(), pil_im.width, pil_im.height))
                                 doc.close()
-                                out_p = get_unique_output_path(out_dir, stem, ".pptx", overwrite)
+                                out_p = output_path(out_dir, stem, ".pptx", overwrite)
                                 write_pptx_from_images(slide_items, out_p)
                                 created_files.append(out_p)
 
                             elif aid == "pdf_to_docx":
-                                out_p = get_unique_output_path(out_dir, stem, ".docx", overwrite)
+                                out_p = output_path(out_dir, stem, ".docx", overwrite)
                                 done_docx = False
                                 if HAS_PDF2DOCX:
                                     try:
@@ -2512,20 +3018,49 @@ class ConversionWorker(QThread):
                                 doc = fitz.open(src)
                                 range_str = self.extra.get("page_range", "")
                                 split_mode = self.extra.get("split_mode", "separate")
-                                indices = parse_page_ranges(range_str, len(doc))
-                                if not indices:
+                                if split_mode == "groups":
+                                    groups = parse_page_groups(self.extra.get("page_groups", ""), len(doc))
+                                elif split_mode == "chunks":
+                                    try:
+                                        chunk_size = max(1, int(self.extra.get("chunk_size", 1)))
+                                    except (TypeError, ValueError):
+                                        chunk_size = 1
+                                    selected = parse_page_ranges(range_str, len(doc))
+                                    groups = [selected[i:i + chunk_size] for i in range(0, len(selected), chunk_size)]
+                                elif split_mode == "bookmarks":
+                                    selected = parse_page_ranges(range_str, len(doc))
+                                    groups = parse_bookmark_groups(
+                                        doc.get_toc(), len(doc), self.extra.get("bookmark_level", 1), selected
+                                    )
+                                else:
+                                    groups = [parse_page_ranges(range_str, len(doc))]
+                                if not groups or not any(groups):
                                     doc.close()
                                     raise RuntimeError("Rentang halaman tidak valid atau di luar jumlah halaman PDF.")
-                                if split_mode == "extract_one" and indices:
+                                if split_mode == "extract_one":
+                                    indices = groups[0]
                                     new_doc = fitz.open()
                                     for i in indices:
                                         new_doc.insert_pdf(doc, from_page=i, to_page=i)
-                                    out_p = get_unique_output_path(out_dir, stem + "_extracted", ".pdf", overwrite)
+                                    out_p = output_path(out_dir, stem + "_extracted", ".pdf", overwrite)
                                     new_doc.save(out_p, deflate=True)
                                     new_doc.close()
                                     created_files.append(out_p)
+                                elif split_mode in ("groups", "chunks"):
+                                    sub_dir = output_path(out_dir, stem + "_parts", "", overwrite)
+                                    os.makedirs(sub_dir, exist_ok=True)
+                                    for group_no, indices in enumerate(groups, 1):
+                                        self._check_cancelled()
+                                        part_doc = fitz.open()
+                                        for i in indices:
+                                            part_doc.insert_pdf(doc, from_page=i, to_page=i)
+                                        out_p = os.path.join(sub_dir, "{0}_part_{1:03d}.pdf".format(stem, group_no))
+                                        part_doc.save(out_p, deflate=True)
+                                        part_doc.close()
+                                        created_files.append(out_p)
                                 else:
-                                    sub_dir = get_unique_output_path(out_dir, stem + "_pages", "", overwrite)
+                                    indices = groups[0]
+                                    sub_dir = output_path(out_dir, stem + "_pages", "", overwrite)
                                     os.makedirs(sub_dir, exist_ok=True)
                                     for i in indices:
                                         single = fitz.open()
@@ -2543,14 +3078,14 @@ class ConversionWorker(QThread):
                                 for i in range(len(doc)):
                                     page = doc.load_page(i)
                                     page.set_rotation((page.rotation + delta) % 360)
-                                out_p = get_unique_output_path(out_dir, stem + suffix, ".pdf", overwrite)
+                                out_p = output_path(out_dir, stem + suffix, ".pdf", overwrite)
                                 doc.save(out_p, deflate=True)
                                 doc.close()
                                 created_files.append(out_p)
 
                             elif aid == "pdf_compress":
                                 doc = fitz.open(src)
-                                out_p = get_unique_output_path(out_dir, stem if has_custom_stem else (stem + "_compressed"), ".pdf", overwrite)
+                                out_p = output_path(out_dir, stem if has_custom_stem else (stem + "_compressed"), ".pdf", overwrite)
                                 doc.save(out_p, garbage=4, deflate=True, clean=True)
                                 doc.close()
                                 created_files.append(out_p)
@@ -2559,7 +3094,7 @@ class ConversionWorker(QThread):
                                 doc = fitz.open(src)
                                 out_doc = fitz.open()
                                 max_side_px = 1400
-                                out_p = get_unique_output_path(out_dir, stem if has_custom_stem else (stem + "_compact"), ".pdf", overwrite)
+                                out_p = output_path(out_dir, stem if has_custom_stem else (stem + "_compact"), ".pdf", overwrite)
                                 part_p = self._make_part_path(out_p)
                                 try:
                                     for pno in range(len(doc)):
@@ -2587,12 +3122,12 @@ class ConversionWorker(QThread):
                                     priority = "quality" if bool(self.extra.get("anti_pecah", True)) else "size"
                                 anti_pecah = (priority == "quality")
                                 aggressive_pass = (priority == "size_harder")
-                                allow_raster = bool(self.extra.get("allow_pdf_raster", True))
+                                allow_raster = bool(self.extra.get("allow_pdf_raster", False))
                                 default_min_q = 80 if anti_pecah else (38 if aggressive_pass else 55)
                                 min_q = int(self.extra.get("min_quality", default_min_q))
                                 orig_bytes = os.path.getsize(src) if os.path.isfile(src) else 0
                                 out_stem_use = stem if has_custom_stem else (stem + "_custom")
-                                out_p = get_unique_output_path(out_dir, out_stem_use, ".pdf", overwrite)
+                                out_p = output_path(out_dir, out_stem_use, ".pdf", overwrite)
                                 part_p = self._make_part_path(out_p)
                                 rasterized = False
 
@@ -2603,8 +3138,11 @@ class ConversionWorker(QThread):
                                 finally:
                                     doc.close()
 
-                                if os.path.getsize(part_p) > target_bytes and allow_raster:
-                                    rasterized = True
+                                if orig_bytes and os.path.getsize(part_p) >= orig_bytes:
+                                    shutil.copyfile(src, part_p)
+                                best_size = os.path.getsize(part_p)
+                                if best_size > target_bytes and allow_raster:
+                                    raster_part = self._make_part_path(out_p + ".raster")
                                     if anti_pecah:
                                         steps = [
                                             (220, 2200, max(min_q, 85)),
@@ -2632,6 +3170,8 @@ class ConversionWorker(QThread):
                                     try:
                                         for c_dpi, max_px, c_q in steps:
                                             self._check_cancelled()
+                                            with open(raster_part, "wb"):
+                                                pass
                                             out_doc = fitz.open()
                                             try:
                                                 for pno in range(len(doc)):
@@ -2648,10 +3188,15 @@ class ConversionWorker(QThread):
                                                     pil_im.save(buf, "JPEG", **kw)
                                                     new_pg = out_doc.new_page(width=pg.rect.width, height=pg.rect.height)
                                                     new_pg.insert_image(new_pg.rect, stream=buf.getvalue())
-                                                out_doc.save(part_p, garbage=4, deflate=True, clean=True)
+                                                out_doc.save(raster_part, garbage=4, deflate=True, clean=True)
                                             finally:
                                                 out_doc.close()
-                                            if os.path.getsize(part_p) <= target_bytes:
+                                            candidate_size = os.path.getsize(raster_part)
+                                            if candidate_size < best_size:
+                                                os.replace(raster_part, part_p)
+                                                best_size = candidate_size
+                                                rasterized = True
+                                            if best_size <= target_bytes:
                                                 break
                                     finally:
                                         doc.close()
@@ -2665,6 +3210,7 @@ class ConversionWorker(QThread):
                                     "actual_bytes": actual_bytes,
                                     "target_met": actual_bytes <= target_bytes,
                                     "rasterized": rasterized,
+                                    "allow_pdf_raster": allow_raster,
                                     "priority": priority,
                                     "is_pdf": True,
                                 })
@@ -2682,7 +3228,7 @@ class ConversionWorker(QThread):
                                 if allow_copy:
                                     perms |= fitz.PDF_PERM_COPY
                                 doc = fitz.open(src)
-                                out_p = get_unique_output_path(out_dir, stem + "_locked", ".pdf", overwrite)
+                                out_p = output_path(out_dir, stem + "_locked", ".pdf", overwrite)
                                 doc.save(
                                     out_p,
                                     encryption=fitz.PDF_ENCRYPT_AES_256,
@@ -2702,7 +3248,7 @@ class ConversionWorker(QThread):
                                     if not ok_auth:
                                         doc.close()
                                         raise RuntimeError("Password PDF salah! Gagal membuka kunci dokumen.")
-                                out_p = get_unique_output_path(out_dir, stem + "_unlocked", ".pdf", overwrite)
+                                out_p = output_path(out_dir, stem + "_unlocked", ".pdf", overwrite)
                                 doc.save(out_p, encryption=fitz.PDF_ENCRYPT_NONE, deflate=True)
                                 doc.close()
                                 created_files.append(out_p)
@@ -2764,7 +3310,7 @@ class ConversionWorker(QThread):
                                             pt, wm_text, fontname="helv", fontsize=wm_size,
                                             color=rgb, fill_opacity=wm_op,
                                         )
-                                out_p = get_unique_output_path(out_dir, stem + "_watermark", ".pdf", overwrite)
+                                out_p = output_path(out_dir, stem + "_watermark", ".pdf", overwrite)
                                 doc.save(out_p, deflate=True)
                                 doc.close()
                                 created_files.append(out_p)
@@ -2804,7 +3350,7 @@ class ConversionWorker(QThread):
                                         color=(0.2, 0.2, 0.2),
                                     )
                                     num_cur += 1
-                                out_p = get_unique_output_path(out_dir, stem + "_numbered", ".pdf", overwrite)
+                                out_p = output_path(out_dir, stem + "_numbered", ".pdf", overwrite)
                                 doc.save(out_p, deflate=True)
                                 doc.close()
                                 created_files.append(out_p)
@@ -2814,7 +3360,7 @@ class ConversionWorker(QThread):
                                 out_doc = fitz.open()
                                 out_doc.insert_pdf(doc)
                                 doc.close()
-                                out_p = get_unique_output_path(out_dir, stem + "_repaired", ".pdf", overwrite)
+                                out_p = output_path(out_dir, stem + "_repaired", ".pdf", overwrite)
                                 out_doc.save(out_p, garbage=4, deflate=True, clean=True)
                                 out_doc.close()
                                 created_files.append(out_p)
@@ -2822,19 +3368,19 @@ class ConversionWorker(QThread):
                         # 4. OFFICE DOCUMENTS & PRESENTATIONS
                         elif aid.startswith("office_"):
                             if aid == "office_txt" and ext_in == ".docx":
-                                out_p = get_unique_output_path(out_dir, stem, ".txt", overwrite)
+                                out_p = output_path(out_dir, stem, ".txt", overwrite)
                                 with open(out_p, "w", encoding="utf-8") as f:
                                     f.write(extract_docx_text(src))
                                 created_files.append(out_p)
                                 continue
                             if aid == "office_txt" and ext_in == ".pptx":
-                                out_p = get_unique_output_path(out_dir, stem, ".txt", overwrite)
+                                out_p = output_path(out_dir, stem, ".txt", overwrite)
                                 with open(out_p, "w", encoding="utf-8") as f:
                                     f.write(extract_pptx_text(src))
                                 created_files.append(out_p)
                                 continue
                             if aid == "office_md" and ext_in == ".docx":
-                                out_p = get_unique_output_path(out_dir, stem, ".md", overwrite)
+                                out_p = output_path(out_dir, stem, ".md", overwrite)
                                 with open(out_p, "w", encoding="utf-8") as f:
                                     f.write(extract_docx_text(src))
                                 created_files.append(out_p)
@@ -2860,7 +3406,7 @@ class ConversionWorker(QThread):
                                         for pno in range(len(doc)):
                                             pil_im = self._render_pdf_page_pil(doc.load_page(pno), dpi)
                                             pstem = "{0}_page_{1:03d}".format(stem, pno + 1)
-                                            out_p = get_unique_output_path(out_dir, pstem, ext_out, overwrite)
+                                            out_p = output_path(out_dir, pstem, ext_out, overwrite)
                                             if aid == "office_jpg":
                                                 self._save_jpg_hq(pil_im, out_p)
                                             else:
@@ -2877,7 +3423,7 @@ class ConversionWorker(QThread):
                                     "office_txt": "txt", "office_md": "txt",
                                 }
                                 target_fmt = fmt_map.get(aid, "pdf")
-                                out_p = get_unique_output_path(out_dir, stem, "." + target_fmt, overwrite)
+                                out_p = output_path(out_dir, stem, "." + target_fmt, overwrite)
                                 if self._try_office_com_convert(src, target_fmt, out_p):
                                     created_files.append(out_p)
                                 elif soffice:
@@ -2934,24 +3480,24 @@ class ConversionWorker(QThread):
                             rows = read_table_rows(src)
                             if rows and aid in ("sheet_csv", "sheet_tsv", "sheet_json", "sheet_html", "sheet_md", "sheet_xlsx"):
                                 if aid == "sheet_xlsx":
-                                    out_p = get_unique_output_path(out_dir, stem, ".xlsx", overwrite)
+                                    out_p = output_path(out_dir, stem, ".xlsx", overwrite)
                                     write_xlsx_from_rows(rows, out_p)
                                 elif aid == "sheet_csv":
-                                    out_p = get_unique_output_path(out_dir, stem, ".csv", overwrite)
+                                    out_p = output_path(out_dir, stem, ".csv", overwrite)
                                     with open(out_p, "w", encoding="utf-8-sig", newline="") as f:
                                         csv.writer(f).writerows(rows)
                                 elif aid == "sheet_tsv":
-                                    out_p = get_unique_output_path(out_dir, stem, ".tsv", overwrite)
+                                    out_p = output_path(out_dir, stem, ".tsv", overwrite)
                                     with open(out_p, "w", encoding="utf-8", newline="") as f:
                                         csv.writer(f, delimiter="\t").writerows(rows)
                                 elif aid == "sheet_json":
-                                    out_p = get_unique_output_path(out_dir, stem, ".json", overwrite)
+                                    out_p = output_path(out_dir, stem, ".json", overwrite)
                                     headers = rows[0] if rows else []
                                     objs = [dict(zip(headers, r)) for r in rows[1:]] if len(rows) > 1 else rows
                                     with open(out_p, "w", encoding="utf-8") as f:
                                         json.dump(objs, f, indent=2, ensure_ascii=False)
                                 elif aid == "sheet_html":
-                                    out_p = get_unique_output_path(out_dir, stem, ".html", overwrite)
+                                    out_p = output_path(out_dir, stem, ".html", overwrite)
                                     tr_list = []
                                     for i, r in enumerate(rows):
                                         tag = "th" if i == 0 else "td"
@@ -2966,7 +3512,7 @@ class ConversionWorker(QThread):
                                     with open(out_p, "w", encoding="utf-8") as f:
                                         f.write(doc_html)
                                 elif aid == "sheet_md":
-                                    out_p = get_unique_output_path(out_dir, stem, ".md", overwrite)
+                                    out_p = output_path(out_dir, stem, ".md", overwrite)
                                     md_lines = []
                                     if rows:
                                         md_lines.append("| " + " | ".join(str(c) for c in rows[0]) + " |")
@@ -2978,7 +3524,7 @@ class ConversionWorker(QThread):
                                 created_files.append(out_p)
                             else:
                                 target = aid.replace("sheet_", "")
-                                out_p = get_unique_output_path(out_dir, stem, "." + target, overwrite)
+                                out_p = output_path(out_dir, stem, "." + target, overwrite)
                                 if self._try_office_com_convert(src, target, out_p):
                                     created_files.append(out_p)
                                 else:
@@ -3008,23 +3554,23 @@ class ConversionWorker(QThread):
                                 obj = {"content": raw_txt}
 
                             if aid == "data_json":
-                                out_p = get_unique_output_path(out_dir, stem, ".json", overwrite)
+                                out_p = output_path(out_dir, stem, ".json", overwrite)
                                 with open(out_p, "w", encoding="utf-8") as f:
                                     json.dump(obj, f, indent=2, ensure_ascii=False)
                             elif aid == "data_json_min":
-                                out_p = get_unique_output_path(out_dir, stem + ".min", ".json", overwrite)
+                                out_p = output_path(out_dir, stem + ".min", ".json", overwrite)
                                 with open(out_p, "w", encoding="utf-8") as f:
                                     json.dump(obj, f, separators=(",", ":"), ensure_ascii=False)
                             elif aid == "data_yaml":
-                                out_p = get_unique_output_path(out_dir, stem, ".yaml", overwrite)
+                                out_p = output_path(out_dir, stem, ".yaml", overwrite)
                                 with open(out_p, "w", encoding="utf-8") as f:
                                     f.write(dump_simple_yaml(obj))
                             elif aid == "data_xml":
-                                out_p = get_unique_output_path(out_dir, stem, ".xml", overwrite)
+                                out_p = output_path(out_dir, stem, ".xml", overwrite)
                                 root_el = dict_to_xml("root", obj)
                                 ET.ElementTree(root_el).write(out_p, encoding="utf-8", xml_declaration=True)
                             elif aid == "data_csv":
-                                out_p = get_unique_output_path(out_dir, stem, ".csv", overwrite)
+                                out_p = output_path(out_dir, stem, ".csv", overwrite)
                                 rows_list = obj if isinstance(obj, list) else [obj]
                                 keys = []
                                 for item in rows_list:
@@ -3043,7 +3589,7 @@ class ConversionWorker(QThread):
                                         for item in rows_list:
                                             w.writerow([item])
                             elif aid == "data_html":
-                                out_p = get_unique_output_path(out_dir, stem, ".html", overwrite)
+                                out_p = output_path(out_dir, stem, ".html", overwrite)
                                 pretty = html.escape(json.dumps(obj, indent=2, ensure_ascii=False))
                                 with open(out_p, "w", encoding="utf-8") as f:
                                     f.write("<!DOCTYPE html><html><head><meta charset='utf-8'></head><body><pre>" + pretty + "</pre></body></html>")
@@ -3053,7 +3599,7 @@ class ConversionWorker(QThread):
                         elif aid.startswith("sub_"):
                             cues = parse_subtitles(src)
                             target = aid.replace("sub_", "")
-                            out_p = get_unique_output_path(out_dir, stem, "." + target, overwrite)
+                            out_p = output_path(out_dir, stem, "." + target, overwrite)
                             with open(out_p, "w", encoding="utf-8") as f:
                                 f.write(format_subtitles(cues, target))
                             created_files.append(out_p)
@@ -3062,19 +3608,19 @@ class ConversionWorker(QThread):
                         elif aid.startswith("text_"):
                             txt = read_text_smart(src)
                             if aid == "text_to_pdf":
-                                out_p = get_unique_output_path(out_dir, stem, ".pdf", overwrite)
+                                out_p = output_path(out_dir, stem, ".pdf", overwrite)
                                 self._text_to_vector_pdf(txt, out_p, is_html=(ext_in in (".html", ".htm")))
                             elif aid == "text_to_html":
-                                out_p = get_unique_output_path(out_dir, stem, ".html", overwrite)
+                                out_p = output_path(out_dir, stem, ".html", overwrite)
                                 esc = html.escape(txt)
                                 with open(out_p, "w", encoding="utf-8") as f:
                                     f.write("<!DOCTYPE html><html><head><meta charset='utf-8'><style>pre{font-family:Consolas,monospace;white-space:pre-wrap;}</style></head><body><pre>" + esc + "</pre></body></html>")
                             elif aid == "text_to_utf8":
-                                out_p = get_unique_output_path(out_dir, stem + "_utf8", ".txt", overwrite)
+                                out_p = output_path(out_dir, stem + "_utf8", ".txt", overwrite)
                                 with open(out_p, "w", encoding="utf-8") as f:
                                     f.write(txt)
                             elif aid == "text_to_md":
-                                out_p = get_unique_output_path(out_dir, stem, ".md", overwrite)
+                                out_p = output_path(out_dir, stem, ".md", overwrite)
                                 with open(out_p, "w", encoding="utf-8") as f:
                                     f.write(txt)
                             created_files.append(out_p)
@@ -3084,68 +3630,68 @@ class ConversionWorker(QThread):
                             ffmpeg = find_ffmpeg(self.cfg)
                             if not ffmpeg:
                                 raise RuntimeError(
-                                    "ffmpeg.exe tidak ditemukan. Letakkan ffmpeg.exe di folder yang sama dengan Filee_Win7.exe."
+                                    "FFmpeg tidak ditemukan. Letakkan ffmpeg.exe di folder yang sama dengan Filee_Win7.exe."
                                 )
                             crf = str(int(self.cfg.get("video_crf", 18)))
                             ab = str(self.cfg.get("audio_bitrate", "320k"))
                             out_p = None
                             if aid == "media_mp4":
-                                out_p = get_unique_output_path(out_dir, stem, ".mp4", overwrite)
+                                out_p = output_path(out_dir, stem, ".mp4", overwrite)
                                 cmd = [ffmpeg, "-y", "-i", src, "-c:v", "libx264", "-crf", crf, "-preset", "medium", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", ab, out_p]
                             elif aid == "media_remux_mp4":
-                                out_p = get_unique_output_path(out_dir, stem + "_remux", ".mp4", overwrite)
+                                out_p = output_path(out_dir, stem + "_remux", ".mp4", overwrite)
                                 cmd = [ffmpeg, "-y", "-i", src, "-c", "copy", out_p]
                             elif aid == "media_mov":
-                                out_p = get_unique_output_path(out_dir, stem, ".mov", overwrite)
+                                out_p = output_path(out_dir, stem, ".mov", overwrite)
                                 cmd = [ffmpeg, "-y", "-i", src, "-c:v", "libx264", "-crf", crf, "-preset", "medium", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", ab, out_p]
                             elif aid == "media_mkv":
-                                out_p = get_unique_output_path(out_dir, stem, ".mkv", overwrite)
+                                out_p = output_path(out_dir, stem, ".mkv", overwrite)
                                 cmd = [ffmpeg, "-y", "-i", src, "-c", "copy", out_p]
                             elif aid == "media_mp4_720":
-                                out_p = get_unique_output_path(out_dir, stem + "_720p", ".mp4", overwrite)
+                                out_p = output_path(out_dir, stem + "_720p", ".mp4", overwrite)
                                 cmd = [ffmpeg, "-y", "-i", src, "-vf", "scale=-2:720", "-c:v", "libx264", "-crf", "20", "-preset", "fast", "-c:a", "aac", "-b:a", "192k", out_p]
                             elif aid == "media_comp":
-                                out_p = get_unique_output_path(out_dir, stem + "_compressed", ".mp4", overwrite)
+                                out_p = output_path(out_dir, stem + "_compressed", ".mp4", overwrite)
                                 cmd = [ffmpeg, "-y", "-i", src, "-c:v", "libx264", "-crf", "28", "-preset", "faster", "-c:a", "aac", "-b:a", "128k", out_p]
                             elif aid == "media_gif":
-                                out_p = get_unique_output_path(out_dir, stem, ".gif", overwrite)
+                                out_p = output_path(out_dir, stem, ".gif", overwrite)
                                 cmd = [
                                     ffmpeg, "-y", "-i", src,
                                     "-vf", "fps=15,scale=640:-1:flags=lanczos,split[s0][s1];[s0]palettegen[p];[s1][p]paletteuse",
                                     out_p
                                 ]
                             elif aid == "media_audio_copy":
-                                out_p = get_unique_output_path(out_dir, stem + "_audio", ".mka", overwrite)
+                                out_p = output_path(out_dir, stem + "_audio", ".mka", overwrite)
                                 cmd = [ffmpeg, "-y", "-i", src, "-vn", "-c:a", "copy", out_p]
                             elif aid == "media_mp3":
-                                out_p = get_unique_output_path(out_dir, stem, ".mp3", overwrite)
+                                out_p = output_path(out_dir, stem, ".mp3", overwrite)
                                 cmd = [ffmpeg, "-y", "-i", src, "-vn", "-c:a", "libmp3lame", "-b:a", ab, out_p]
                             elif aid == "media_mp3_128":
-                                out_p = get_unique_output_path(out_dir, stem + "_128k", ".mp3", overwrite)
+                                out_p = output_path(out_dir, stem + "_128k", ".mp3", overwrite)
                                 cmd = [ffmpeg, "-y", "-i", src, "-vn", "-c:a", "libmp3lame", "-b:a", "128k", out_p]
                             elif aid == "media_wav":
-                                out_p = get_unique_output_path(out_dir, stem, ".wav", overwrite)
+                                out_p = output_path(out_dir, stem, ".wav", overwrite)
                                 cmd = [ffmpeg, "-y", "-i", src, "-vn", "-c:a", "pcm_s16le", out_p]
                             elif aid == "media_flac":
-                                out_p = get_unique_output_path(out_dir, stem, ".flac", overwrite)
+                                out_p = output_path(out_dir, stem, ".flac", overwrite)
                                 cmd = [ffmpeg, "-y", "-i", src, "-vn", "-c:a", "flac", out_p]
                             elif aid == "media_m4a":
-                                out_p = get_unique_output_path(out_dir, stem, ".m4a", overwrite)
+                                out_p = output_path(out_dir, stem, ".m4a", overwrite)
                                 cmd = [ffmpeg, "-y", "-i", src, "-vn", "-c:a", "aac", "-b:a", ab, out_p]
                             elif aid == "media_ogg":
-                                out_p = get_unique_output_path(out_dir, stem, ".ogg", overwrite)
+                                out_p = output_path(out_dir, stem, ".ogg", overwrite)
                                 cmd = [ffmpeg, "-y", "-i", src, "-vn", "-c:a", "libvorbis", "-q:a", "7", out_p]
                             elif aid == "media_opus":
-                                out_p = get_unique_output_path(out_dir, stem, ".opus", overwrite)
+                                out_p = output_path(out_dir, stem, ".opus", overwrite)
                                 cmd = [ffmpeg, "-y", "-i", src, "-vn", "-c:a", "libopus", "-b:a", "192k", out_p]
                             elif aid == "media_mute":
-                                out_p = get_unique_output_path(out_dir, stem + "_muted", ext_in, overwrite)
+                                out_p = output_path(out_dir, stem + "_muted", ext_in, overwrite)
                                 cmd = [ffmpeg, "-y", "-i", src, "-an", "-c:v", "copy", out_p]
                             elif aid == "media_strip_meta":
-                                out_p = get_unique_output_path(out_dir, stem + "_clean", ext_in, overwrite)
+                                out_p = output_path(out_dir, stem + "_clean", ext_in, overwrite)
                                 cmd = [ffmpeg, "-y", "-i", src, "-map_metadata", "-1", "-c", "copy", out_p]
                             elif aid == "media_frames_png":
-                                fdir = get_unique_output_path(out_dir, stem + "_frames", "", overwrite)
+                                fdir = output_path(out_dir, stem + "_frames", "", overwrite)
                                 os.makedirs(fdir, exist_ok=True)
                                 out_p = fdir
                                 cmd = [ffmpeg, "-y", "-i", src, os.path.join(fdir, "frame_%05d.png")]
@@ -3153,7 +3699,7 @@ class ConversionWorker(QThread):
                                 start_t = self.extra.get("start", "00:00:00")
                                 end_t = self.extra.get("end", "")
                                 lossless = bool(self.extra.get("lossless", True))
-                                out_p = get_unique_output_path(out_dir, stem + "_clip", ext_in, overwrite)
+                                out_p = output_path(out_dir, stem + "_clip", ext_in, overwrite)
                                 cmd = [ffmpeg, "-y", "-ss", start_t, "-i", src]
                                 if end_t:
                                     cmd += ["-to", end_t]
@@ -3173,18 +3719,11 @@ class ConversionWorker(QThread):
                                 raise RuntimeError(mp_info["error"])
                             src_ext_target = mp_info["first_part"]
                             ext_target_low = os.path.splitext(src_ext_target)[1].lower()
-                            out_folder_stem = stem
-                            if mp_info["is_multipart"]:
-                                # Clean double extension like 'archive.7z.001' -> 'archive'
-                                base_first = os.path.basename(src_ext_target)
-                                base_first = re.sub(r"\.(7z|zip)\.\d{3}$", "", base_first, flags=re.IGNORECASE)
-                                base_first = re.sub(r"\.part\d+\.rar$", "", base_first, flags=re.IGNORECASE)
-                                base_first = re.sub(r"\.\d{3}$", "", base_first)
-                                out_folder_stem = sanitize_filename_stem(base_first, fallback=stem)
-
-                            extract_dir = get_unique_output_path(out_dir, out_folder_stem, "", overwrite)
+                            out_folder_stem = _archive_extract_stem(stem, mp_info)
+                            extract_dir = output_path(out_dir, out_folder_stem, "", False)
                             abs_extract_dir = os.path.abspath(extract_dir)
-                            os.makedirs(abs_extract_dir, exist_ok=True)
+                            # Never register or remove a directory that existed before extraction.
+                            os.makedirs(abs_extract_dir, exist_ok=False)
                             self._register_temp_artifact(abs_extract_dir)
                             arc_pw = str(self.extra.get("password", "") or "")
                             arc_secrets = [arc_pw] if arc_pw else []
@@ -3223,7 +3762,7 @@ class ConversionWorker(QThread):
                             elif mp_info["is_multipart"] or ext_target_low in (".001", ".z01"):
                                 sz = find_7zip(self.cfg)
                                 if not sz:
-                                    raise RuntimeError("Ekstrak arsip multipart membutuhkan 7-Zip CLI (7za.exe / 7z.exe).")
+                                    raise RuntimeError("Butuh 7-Zip untuk ekstrak arsip multipart.")
                                 _run_7z_extract(sz, src_ext_target)
                             elif ext_target_low in (".zip", ".cbz"):
                                 use_7z_zip = False
@@ -3261,10 +3800,13 @@ class ConversionWorker(QThread):
                                     for member in tf.getmembers():
                                         if member.issym() or member.islnk():
                                             continue
+                                        if not (member.isfile() or member.isdir()):
+                                            raise RuntimeError("Arsip TAR berisi tipe entri yang tidak didukung.")
                                         validate_safe_extract_member(abs_extract_dir, member.name)
                                         safe_members.append(member)
-                                    self._check_cancelled()
-                                    tf.extractall(abs_extract_dir, members=safe_members)
+                                    for member in safe_members:
+                                        self._check_cancelled()
+                                        tf.extract(member, abs_extract_dir, set_attrs=False)
                             elif ext_target_low == ".rar":
                                 unrar_exe = find_unrar(self.cfg)
                                 if unrar_exe:
@@ -3295,7 +3837,9 @@ class ConversionWorker(QThread):
                         raise
                     except Exception as file_err:
                         self._cleanup_parts()
-                        errors.append("{0}: {1}".format(bname, str(file_err)))
+                        self.last_report.setdefault("failed_inputs", []).append(src)
+                        errors.append("{0}: {1}".format(bname, redact_secrets_text(str(file_err),
+                                      [self.extra["password"]] if self.extra.get("password") else [])))
                     finally:
                         if total >= 2 or aid in ("img_upscale_2x", "img_upscale_4x", "pdf_to_png", "pdf_to_jpg", "pdf_compress_custom"):
                             gc.collect()
@@ -3331,8 +3875,13 @@ class ConversionWorker(QThread):
         except _ConversionCancelled:
             self._cleanup_parts()
             en = str(self.cfg.get("language", "id")) == "en"
-            cancel_msg = "Cancelled by user." if en else "Dibatalkan oleh pengguna."
-            self.finished_batch.emit(False, cancel_msg, last_out_dir, [])
+            self.last_report["cancelled"] = True
+            if created_files:
+                cancel_msg = ("Cancelled. {0} completed file(s) were kept." if en else
+                              "Dibatalkan. {0} hasil yang sudah selesai tetap tersimpan.").format(len(created_files))
+            else:
+                cancel_msg = "Cancelled by user." if en else "Dibatalkan oleh pengguna."
+            self.finished_batch.emit(False, cancel_msg, last_out_dir, created_files)
         except Exception as e:
             self._cleanup_parts()
             pw_sec = [str(self.extra.get("password", ""))] if self.extra.get("password") else []

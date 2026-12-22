@@ -424,7 +424,7 @@ def test_t10_t11_inspection_dialog_and_timeout(tmp):
 
     # 5. ArchiveDialog has explicit ZIP AES-256 Explorer compatibility note
     adlg = tui.ArchiveDialog([ok_zip], fmt="zip", cfg=cfg)
-    assert_true(hasattr(adlg, "lbl_pw_compat") and "Windows Explorer" in adlg.lbl_pw_compat.text(), "ArchiveDialog displays ZIP AES-256 Windows Explorer note")
+    assert_true(hasattr(adlg, "lbl_pw_compat") and "Explorer" in adlg.lbl_pw_compat.text(), "ArchiveDialog displays ZIP AES-256 Explorer note")
 
     # 6. ArchivePasswordDialog instantiation & clean reject
     pdlg = tui.ArchivePasswordDialog(ok_zip)

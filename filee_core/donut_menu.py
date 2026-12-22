@@ -20,7 +20,7 @@ from PyQt5.QtGui import (
     QPixmap, QRegion, QRadialGradient
 )
 
-from .win7_compat import is_dwm_aero_enabled, get_resource_path
+from .win7_compat import is_dwm_aero_enabled, get_resource_path, readable_color
 from .profiles import classify_files_chapters
 from .icons import get_svg_pixmap
 
@@ -52,6 +52,10 @@ def _fit_font(text, family, start_pt, min_pt, bold, max_width_px):
     return QFont(family, min_pt, QFont.Bold if bold else QFont.Normal)
 
 
+def _slice_gap_degrees(count):
+    return 3.2 if count <= 5 else (2.4 if count <= 9 else 1.8)
+
+
 class DonutMenuWidget(QtWidgets.QWidget):
     action_selected = pyqtSignal(list, str)  # files, action_id
     menu_closed = pyqtSignal()
@@ -63,6 +67,7 @@ class DonutMenuWidget(QtWidgets.QWidget):
         self.category_label = ""
         self.chapters = []
         self.disabled_actions = []
+        self._popup_disabled_actions = []
         self.active_chapter_idx = -1  # -1 = Bab level, >=0 = Sub-Bab index
         self.hovered_index = -1
         self.aero_enabled = is_dwm_aero_enabled()
@@ -95,6 +100,8 @@ class DonutMenuWidget(QtWidgets.QWidget):
         self.setFixedSize(self.win_size, self.win_size)
         self.setAcceptDrops(True)
         self.setMouseTracking(True)
+        self.setFocusPolicy(Qt.StrongFocus)
+        self.setAccessibleName("Menu Donut Filee")
         self.setWindowFlags(
             Qt.FramelessWindowHint
             | Qt.WindowStaysOnTopHint
@@ -150,7 +157,7 @@ class DonutMenuWidget(QtWidgets.QWidget):
         for i in range(len(self._hover_weights)):
             target = 1.0 if i == self.hovered_index else 0.0
             cur = self._hover_weights[i]
-            if abs(cur - target) > 0.008:
+            if not self.reduce_animations and abs(cur - target) > 0.008:
                 self._hover_weights[i] = _lerp(cur, target, 0.25)
                 still_running = True
             else:
@@ -186,7 +193,7 @@ class DonutMenuWidget(QtWidgets.QWidget):
             self.hovered_index = -1
             self._dwell_idx = -1
             self._hover_weights = [0.0] * len(self.actions)
-            self._trans_progress = 0.0
+            self._trans_progress = 1.0 if self.reduce_animations else 0.0
             self._start_anim()
 
     def go_back_to_chapters(self):
@@ -195,7 +202,7 @@ class DonutMenuWidget(QtWidgets.QWidget):
             self.hovered_index = -1
             self._dwell_idx = -1
             self._hover_weights = [0.0] * len(self.actions)
-            self._trans_progress = 0.0
+            self._trans_progress = 1.0 if self.reduce_animations else 0.0
             self._start_anim()
 
     def flip_side(self):
@@ -214,10 +221,13 @@ class DonutMenuWidget(QtWidgets.QWidget):
 
     def popup_at(self, files, global_x, global_y, disabled_actions=None, open_face="front"):
         self.files = list(files)
-        dis = self.disabled_actions if disabled_actions is None else disabled_actions
-        self.category_label, self.chapters = classify_files_chapters(self.files, disabled_actions=dis)
+        self._popup_disabled_actions = list(self.disabled_actions if disabled_actions is None else disabled_actions)
+        self.category_label, self.chapters = classify_files_chapters(
+            self.files, disabled_actions=self._popup_disabled_actions, language=self._lang)
         if not self.chapters:
             self.active_chapter_idx = -1
+            self._anim_timer.stop()
+            self.hide()
             return
         if str(open_face or "front").lower() == "back":
             self.active_chapter_idx = 1 if len(self.chapters) > 1 else 0
@@ -238,6 +248,7 @@ class DonutMenuWidget(QtWidgets.QWidget):
         self.show()
         self.raise_()
         self.activateWindow()
+        self.setFocus(Qt.PopupFocusReason)
         self._start_anim()
 
     def _hit_test_slice(self, pos):
@@ -254,6 +265,10 @@ class DonutMenuWidget(QtWidgets.QWidget):
             return -1
         angle = (math.degrees(math.atan2(dy, dx)) + 90.0) % 360.0
         span = 360.0 / n
+        offset = angle % span
+        half_gap = _slice_gap_degrees(n) / 2.0
+        if offset < half_gap or offset > span - half_gap:
+            return -1
         return int(angle // span) % n
 
     def _activate_slice(self, idx):
@@ -325,10 +340,16 @@ class DonutMenuWidget(QtWidgets.QWidget):
     def dropEvent(self, event):
         urls = event.mimeData().urls()
         dropped = [u.toLocalFile() for u in urls if u.isLocalFile()]
-        if dropped and dropped != self.files:
-            self.files = dropped
-            self.category_label, self.chapters = classify_files_chapters(self.files)
-            self.active_chapter_idx = -1
+        if not dropped:
+            event.ignore()
+            return
+        if dropped != self.files:
+            # The pointer targeted an action for the previous selection.
+            # Show the new categories before letting the user choose an action.
+            position = self.mapToGlobal(event.pos())
+            self.popup_at(dropped, position.x(), position.y(), self._popup_disabled_actions)
+            event.acceptProposedAction()
+            return
         idx = self._hit_test_slice(event.pos())
         if 0 <= idx < len(self.actions):
             self._activate_slice(idx)
@@ -338,6 +359,27 @@ class DonutMenuWidget(QtWidgets.QWidget):
         if self.flip_with_wheel:
             self.flip_side()
         event.accept()
+
+    def _display_label(self, item):
+        if self._lang != "en":
+            names = {"Convert": "Konversi", "Tools": "Alat", "PDF Tools": "Alat PDF",
+                     "Kompres & Clean": "Kompres PDF", "Combine PDF": "Gabung PDF"}
+            return names.get(item["label"], item["label"])
+        return item["label"]
+
+    def event(self, event):
+        if event.type() == QtCore.QEvent.ToolTip:
+            idx = self._hit_test_slice(event.pos())
+            if 0 <= idx < len(self.actions):
+                item = self.actions[idx]
+                label = self._display_label(item)
+                if item.get("sub"):
+                    label += " · " + item["sub"]
+                QtWidgets.QToolTip.showText(event.globalPos(), label, self)
+            else:
+                QtWidgets.QToolTip.hideText()
+            return True
+        return super(DonutMenuWidget, self).event(event)
 
     def mouseMoveEvent(self, event):
         cx = self.win_size / 2.0
@@ -399,8 +441,23 @@ class DonutMenuWidget(QtWidgets.QWidget):
         elif event.key() == Qt.Key_Backspace:
             if self.in_sub_bab:
                 self.go_back_to_chapters()
+        elif event.key() in (Qt.Key_Left, Qt.Key_Up, Qt.Key_Right, Qt.Key_Down):
+            count = len(self.actions)
+            if count:
+                forward = event.key() in (Qt.Key_Right, Qt.Key_Down)
+                if self.hovered_index < 0:
+                    self.hovered_index = 0 if forward else count - 1
+                else:
+                    self.hovered_index = (self.hovered_index + (1 if forward else -1)) % count
+                self._hub_hover = False
+                self._start_anim()
+        elif event.key() in (Qt.Key_Return, Qt.Key_Enter):
+            if self.hovered_index >= 0 and not event.isAutoRepeat():
+                self._activate_slice(self.hovered_index)
         elif event.key() in (Qt.Key_Tab, Qt.Key_Space):
             self.flip_side()
+        else:
+            super().keyPressEvent(event)
 
     def paintEvent(self, event):
         painter = QPainter(self)
@@ -455,7 +512,7 @@ class DonutMenuWidget(QtWidgets.QWidget):
         self._ensure_hover_weights()
         if n > 0:
             span_deg = 360.0 / n
-            gap_deg = 3.2 if n <= 5 else (2.4 if n <= 9 else 1.8)
+            gap_deg = _slice_gap_degrees(n)
             mid_r_base = (self.outer_radius + self.inner_radius) / 2.0
             # Safe chord width so text NEVER clips or overlaps neighboring slices
             chord_w = 2.0 * mid_r_base * math.sin(math.radians((span_deg - gap_deg) / 2.0))
@@ -510,26 +567,30 @@ class DonutMenuWidget(QtWidgets.QWidget):
                 painter.setPen(Qt.NoPen)
                 painter.setBrush(QBrush(icon_col))
                 if act.get("is_chapter"):
-                    ic_pm = get_svg_pixmap(act.get("icon", "zap"), icon_col.name(), 16)
+                    icon = "refresh" if act.get("id") == "chap_convert" else act.get("icon", "file")
+                    ic_pm = get_svg_pixmap(icon, icon_col.name(), 16)
                     painter.drawPixmap(int(tx - 8), int(ty - 27), ic_pm)
                 else:
                     dot_r = _lerp(3.2, 4.2, hw)
                     painter.drawEllipse(QPointF(tx, ty - 16), dot_r, dot_r)
 
                 # Auto-fit label & sub font so text NEVER clips!
-                lbl_col = _lerp_color(text_col, on_accent, hw)
+                lbl_col = QColor(readable_color(_lerp_color(text_col, on_accent, hw).name(), fill_c.name()))
                 start_pt = 10 if act.get("is_chapter") else (8 if n > 9 else 9)
-                lbl_font = _fit_font(act["label"], "Segoe UI", start_pt, 6, True, box_w - 4.0)
+                label = self._display_label(act)
+                lbl_font = _fit_font(label, "Segoe UI", start_pt, 6, True, box_w - 4.0)
                 painter.setFont(lbl_font)
                 painter.setPen(lbl_col)
-                painter.drawText(QRectF(tx - box_w / 2.0, ty - 11, box_w, 20), Qt.AlignCenter, act["label"])
+                label = QFontMetrics(lbl_font).elidedText(label, Qt.ElideRight, int(box_w - 4))
+                painter.drawText(QRectF(tx - box_w / 2.0, ty - 11, box_w, 20), Qt.AlignCenter, label)
 
                 if self.show_captions:
                     sub_txt = act["sub"] + (" ›" if act.get("is_chapter") else "")
                     sub_font = _fit_font(sub_txt, "Segoe UI", 7, 5, False, box_w - 4.0)
                     painter.setFont(sub_font)
-                    painter.setPen(_lerp_color(sub_col, on_accent, hw * 0.9))
-                    painter.drawText(QRectF(tx - box_w / 2.0, ty + 8, box_w, 15), Qt.AlignCenter, sub_txt)
+                    painter.setPen(QColor(readable_color(_lerp_color(sub_col, on_accent, hw * 0.9).name(), fill_c.name())))
+                    caption = QFontMetrics(sub_font).elidedText(sub_txt, Qt.ElideRight, int(box_w - 4))
+                    painter.drawText(QRectF(tx - box_w / 2.0, ty + 8, box_w, 15), Qt.AlignCenter, caption)
 
         # Center Hub (DonutMenu.cs: clean SurfaceBrush + SubtleBorderBrush, danger tint when hovered)
         hub_r = self.inner_radius - 3.0
@@ -555,9 +616,9 @@ class DonutMenuWidget(QtWidgets.QWidget):
 
         hub_w = (self.inner_radius * 2) - 18.0
         if self.in_sub_bab:
-            ch_lbl = self.chapters[self.active_chapter_idx]["label"]
+            ch_lbl = self._display_label(self.chapters[self.active_chapter_idx])
             painter.setFont(_fit_font(ch_lbl, "Segoe UI", 9, 7, True, hub_w))
-            painter.setPen(accent_col)
+            painter.setPen(QColor(readable_color(accent_col.name(), hub_bg.name())))
             painter.drawText(QRectF(cx - hub_w / 2.0, cy - 34, hub_w, 20), Qt.AlignCenter, ch_lbl)
 
             title_sub = "{0} × {1}".format(cnt, main_ext) if main_ext else "{0} File".format(cnt)
@@ -566,7 +627,7 @@ class DonutMenuWidget(QtWidgets.QWidget):
             painter.drawText(QRectF(cx - hub_w / 2.0, cy - 12, hub_w, 16), Qt.AlignCenter, title_sub)
 
             painter.setFont(QFont("Segoe UI", 8, QFont.Bold))
-            painter.setPen(text_col if self._hub_hover else accent_col)
+            painter.setPen(QColor(readable_color(accent_col.name(), hub_bg.name())))
             painter.drawText(QRectF(cx - hub_w / 2.0, cy + 10, hub_w, 20), Qt.AlignCenter, "‹ Back" if self._lang == "en" else "‹ Kembali")
         else:
             title_hub = "{0} × {1}".format(cnt, main_ext) if main_ext else "{0} File".format(cnt)
@@ -576,11 +637,11 @@ class DonutMenuWidget(QtWidgets.QWidget):
 
             painter.setFont(QFont("Segoe UI", 7))
             painter.setPen(sub_col)
-            painter.drawText(QRectF(cx - hub_w / 2.0, cy - 11, hub_w, 20), Qt.AlignCenter, "Choose" if self._lang == "en" else "Pilih Bab")
+            painter.drawText(QRectF(cx - hub_w / 2.0, cy - 11, hub_w, 20), Qt.AlignCenter, "Choose a category" if self._lang == "en" else "Pilih kategori")
 
             painter.setFont(QFont("Segoe UI", 7))
             painter.setPen(QColor(self.palette.get("danger", "#F38BA8")))
-            painter.drawText(QRectF(cx - hub_w / 2.0, cy + 14, hub_w, 18), Qt.AlignCenter, "Click / ESC Close" if self._lang == "en" else "Klik / ESC Tutup")
+            painter.drawText(QRectF(cx - hub_w / 2.0, cy + 14, hub_w, 18), Qt.AlignCenter, "↑ ↓ · Enter")
 
 
 class FloatingBadgeWidget(QtWidgets.QWidget):
@@ -599,7 +660,7 @@ class FloatingBadgeWidget(QtWidgets.QWidget):
 
         self.setFixedSize(self.size_px, self.size_px)
         self.setAcceptDrops(True)
-        self.setToolTip("Filee — Progres Konversi / Drop Zone")
+        self.setToolTip("Progres File")
         self.setWindowFlags(
             Qt.FramelessWindowHint
             | Qt.WindowStaysOnTopHint

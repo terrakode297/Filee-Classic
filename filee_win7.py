@@ -17,6 +17,7 @@ import time
 import glob
 import json
 import datetime
+import hashlib
 
 from PyQt5 import QtCore, QtGui, QtWidgets
 from PyQt5.QtCore import Qt, QTimer, QThread, pyqtSignal
@@ -100,11 +101,21 @@ from filee_core.win7_compat import (
 )
 from filee_core.donut_menu import DonutMenuWidget, FloatingBadgeWidget
 from filee_core.toast import FileeToastCard
-from filee_core.converters import ConversionWorker, inspect_archive_status
+from filee_core.converters import ConversionWorker, inspect_archive_status, image_compression_extension
 from filee_core.logging_utils import init_logging, get_logger
 from filee_core.main_window import MainDashboardWindow, build_app_stylesheet
+from filee_core.i18n import ui_text
 
-IPC_SERVER_NAME = "Filee_Win7_Portable_SingleInstance_v2"
+def _instance_server_name(app_dir):
+    base = "Filee_Win7_Portable_SingleInstance_v2"
+    if os.path.isfile(os.path.join(app_dir, "portable.flag")):
+        # A compact path identifier keeps the portable copy separate from the installed app.
+        location = os.path.normcase(os.path.realpath(os.path.abspath(app_dir)))
+        base += "_" + hashlib.sha256(location.encode("utf-8")).hexdigest()[:24]
+    return base
+
+
+IPC_SERVER_NAME = _instance_server_name(APP_DIR)
 WATCH_IGNORE_EXTS = frozenset([
     ".tmp", ".part", ".crdownload", ".opdownload",
     ".filee_part", ".download", ".partial",
@@ -429,7 +440,7 @@ class FileeApplicationController(QtCore.QObject):
         icon_p = get_resource_path(os.path.join("assets", "filee.ico"))
         self.app_icon = QIcon(icon_p) if os.path.exists(icon_p) else self.app.style().standardIcon(QtWidgets.QStyle.SP_ComputerIcon)
         self.tray = QtWidgets.QSystemTrayIcon(self.app_icon, self)
-        self.tray.setToolTip("Filee Classic — Offline File Converter")
+        self.tray.setToolTip("Filee — Konversi Offline")
         self._build_tray_menu()
         self.tray.activated.connect(self._on_tray_activated)
         if self.cfg.get("show_tray_icon", True):
@@ -509,6 +520,8 @@ class FileeApplicationController(QtCore.QObject):
         a_home.triggered.connect(self.open_dashboard)
         a_pick = menu.addAction("Choose Files to Convert..." if en else "Pilih File untuk Dikonversi...")
         a_pick.triggered.connect(self._browse_files_manual)
+        a_project = menu.addAction("Open Annotation Project..." if en else "Buka Proyek Anotasi...")
+        a_project.triggered.connect(self._browse_annotation_project)
         a_badge = menu.addAction("Show / Hide Floating Badge" if en else "Tampilkan / Sembunyikan Floating Badge")
         a_badge.triggered.connect(self._toggle_badge)
         self._act_cancel_job = menu.addAction("Cancel Active Job" if en else "Batalkan Proses Aktif")
@@ -521,6 +534,14 @@ class FileeApplicationController(QtCore.QObject):
         a_quit = menu.addAction("Exit Filee Classic" if en else "Keluar Filee Classic")
         a_quit.triggered.connect(self._quit_app)
         self.tray.setContextMenu(menu)
+
+    def _browse_annotation_project(self):
+        en = self.cfg.get("language") == "en"
+        path, _ = QtWidgets.QFileDialog.getOpenFileName(
+            self.dashboard, "Open Annotation Project" if en else "Buka Proyek Anotasi",
+            "", "Filee Annotation Project (*.filee-anotasi)")
+        if path:
+            self._handle_action([path], "img_annotate")
 
     def _on_tray_activated(self, reason):
         if reason in (QtWidgets.QSystemTrayIcon.DoubleClick, QtWidgets.QSystemTrayIcon.Trigger):
@@ -609,51 +630,50 @@ class FileeApplicationController(QtCore.QObject):
         self.donut.popup_at(unique, pos.x(), pos.y())
 
     # --- INTERACTIVE TOOLS + CONVERSION DISPATCH ---
+    def _open_visual_tool(self, factory, path, *args):
+        try:
+            return factory(path, *args)
+        except (OSError, RuntimeError, ValueError):
+            self._logger.exception("Cannot open file in %s", factory.__name__)
+            english = self.cfg.get("language") == "en"
+            title = "Cannot open file" if english else "File tidak dapat dibuka"
+            message = "Check the file format and make sure it can be read." if english else "Periksa format dan pastikan file dapat dibaca."
+            QtWidgets.QMessageBox.warning(None, title, os.path.basename(path) + "\n" + message)
+            return None
+
     def _handle_action(self, files, action_id):
         if not files:
             return
         en = str(self.cfg.get("language", "id")) == "en"
         from filee_core import tools_ui as _tui
 
-        # Interactive Tools
-        if action_id == "tool_crop":
+        # Interactive image tools process each selected file independently.
+        image_tools = {
+            "tool_crop": (_tui.CropToolDialog, "Crop" if en else "Crop Gambar", (self.cfg,)),
+            "tool_image_edit": (_tui.ImageEditDialog, "Image Edit" if en else "Edit Gambar", (self.cfg,)),
+            "tool_hide": (_tui.HideToolDialog, "Hide/Blur" if en else "Sensor Gambar", (self.cfg,)),
+            "img_annotate": (_tui.AnnotateToolDialog, "Annotate" if en else "Anotasi", ()),
+        }
+        if action_id in image_tools:
+            factory, title, args = image_tools[action_id]
             created = []
-            for f in files:
-                dlg = _tui.CropToolDialog(f, self.cfg)
-                if dlg.exec_() == QtWidgets.QDialog.Accepted and dlg.output_path:
-                    created.append(dlg.output_path)
+            for path in files:
+                dialog = self._open_visual_tool(factory, path, *args)
+                if dialog and dialog.exec_() == QtWidgets.QDialog.Accepted and dialog.output_path:
+                    created.append(dialog.output_path)
             if created:
                 self._record_history(action_id, created)
-                self._notify("Crop", "{0} saved".format(len(created)) if en else "{0} gambar disimpan".format(len(created)), kind="success", target_file=created[0])
+                message = ("{0} images saved" if en else "{0} gambar disimpan").format(len(created))
+                self._notify(title, message, kind="success", target_file=created[0])
             return
 
-        if action_id == "tool_image_edit":
-            created = []
-            for f in files:
-                dlg = _tui.ImageEditDialog(f, self.cfg)
-                if dlg.exec_() == QtWidgets.QDialog.Accepted and dlg.output_path:
-                    created.append(dlg.output_path)
-            if created:
-                self._record_history(action_id, created)
-                self._notify("Image Edit" if en else "Edit Gambar", "{0} saved".format(len(created)) if en else "{0} gambar disimpan".format(len(created)), kind="success", target_file=created[0])
-            return
-
-        if action_id == "tool_hide":
-            created = []
-            for f in files:
-                dlg = _tui.HideToolDialog(f, self.cfg)
-                if dlg.exec_() == QtWidgets.QDialog.Accepted and dlg.output_path:
-                    created.append(dlg.output_path)
-            if created:
-                self._record_history(action_id, created)
-                self._notify("Hide/Blur", "{0} saved".format(len(created)) if en else "{0} gambar disimpan".format(len(created)), kind="success", target_file=created[0])
-            return
-
-        if action_id == "img_annotate":
-            dlg = _tui.AnnotateToolDialog(files[0])
-            if dlg.exec_() == QtWidgets.QDialog.Accepted and dlg.output_path:
-                self._record_history(action_id, [dlg.output_path])
-                self._notify("Annotate", os.path.basename(dlg.output_path), kind="success", target_file=dlg.output_path)
+        if action_id == "batch_rename":
+            dlg = _tui.BatchRenameDialog(files)
+            if dlg.exec_() == QtWidgets.QDialog.Accepted and dlg.renamed_paths:
+                self._record_history(action_id, dlg.renamed_paths)
+                message = ("Renamed {0} files" if en else "Berhasil mengganti nama {0} file").format(
+                    dlg.renamed_count)
+                self._notify("Batch Rename", message, kind="success", target_file=dlg.renamed_paths[0])
             return
 
         if action_id == "filee_connect":
@@ -662,14 +682,18 @@ class FileeApplicationController(QtCore.QObject):
             return
 
         if action_id == "tool_pdf_pages":
-            dlg = _tui.PdfPageEditorDialog(files[0], self.cfg)
+            dlg = self._open_visual_tool(_tui.PdfPageEditorDialog, files[0], self.cfg)
+            if dlg is None:
+                return
             if dlg.exec_() == QtWidgets.QDialog.Accepted and dlg.output_path:
                 self._record_history(action_id, [dlg.output_path])
                 self._notify("PDF Editor", os.path.basename(dlg.output_path), kind="success", target_file=dlg.output_path)
             return
 
         if action_id == "tool_pdf_crop":
-            dlg = _tui.PdfCropDialog(files[0], self.cfg)
+            dlg = self._open_visual_tool(_tui.PdfCropDialog, files[0], self.cfg)
+            if dlg is None:
+                return
             if dlg.exec_() == QtWidgets.QDialog.Accepted and dlg.output_path:
                 self._record_history(action_id, [dlg.output_path])
                 self._notify("Crop PDF", os.path.basename(dlg.output_path), kind="success", target_file=dlg.output_path)
@@ -677,7 +701,9 @@ class FileeApplicationController(QtCore.QObject):
 
         extra = {}
         if action_id == "pdf_split":
-            dlg = _tui.PdfSplitDialog(files[0])
+            dlg = self._open_visual_tool(_tui.PdfSplitDialog, files[0])
+            if dlg is None:
+                return
             if dlg.exec_() != QtWidgets.QDialog.Accepted:
                 return
             extra = dlg.get_params()
@@ -755,8 +781,7 @@ class FileeApplicationController(QtCore.QObject):
                     return ".pdf"
                 if action_id == "img_jpg_comp":
                     return ".jpg"
-                e = os.path.splitext(p)[1].lower()
-                return e if e in (".png", ".webp") else ".jpg"
+                return image_compression_extension(p, smart=True)
 
             def_suf = "_compact" if action_id == "pdf_compress_strong" else ("_70" if action_id == "img_jpg_comp" else "_compressed")
             dlg = _tui.MultiFileNamingDialog(
@@ -801,7 +826,7 @@ class FileeApplicationController(QtCore.QObject):
             self._inspect_worker.start()
             return
 
-        self._start_conversion(files, action_id, extra)
+        self._review_and_start_batch(files, action_id, extra)
 
     def _on_archive_inspect_done(self, files, action_id, info):
         status = str((info or {}).get("status", "ok"))
@@ -816,6 +841,15 @@ class FileeApplicationController(QtCore.QObject):
             if dlg.exec_() != QtWidgets.QDialog.Accepted:
                 return
             extra["password"] = dlg.get_password()
+        self._review_and_start_batch(files, action_id, extra)
+
+    def _review_and_start_batch(self, files, action_id, extra):
+        if len(files) > 1:
+            from filee_core.tools_ui import BatchPreviewDialog
+            dialog = BatchPreviewDialog(files, action_id, self.cfg, extra, parent=self.dashboard)
+            if dialog.exec_() != QtWidgets.QDialog.Accepted:
+                return
+            extra = dict(extra, batch_review=dialog.rows)
         self._start_conversion(files, action_id, extra)
 
     def _update_queue_tray_action(self):
@@ -872,7 +906,8 @@ class FileeApplicationController(QtCore.QObject):
         if q is None:
             q = []
             self._job_queue = q
-        if self.worker is not None and self.worker.isRunning():
+        if (self.__dict__.get("_report_open") or self.__dict__.get("_queue_scheduled")
+                or (self.worker is not None and self.worker.isRunning())):
             q.append((list(files), action_id, dict(extra or {})))
             self._update_queue_tray_action()
             pos = len(q)
@@ -935,12 +970,15 @@ class FileeApplicationController(QtCore.QObject):
         if created:
             self._register_watch_ignored_paths(created)
 
+        report = dict(getattr(self.worker, "last_report", {}) or {}) if self.worker is not None else {}
+        failed_inputs = {_norm_watch_path(path) for path in report.get("failed_inputs", [])}
         # Bounded retry handling for Watch Folder triggers
-        if isinstance(extra, dict) and extra.get("watch_rule") and self._watch_active_inputs:
+        cancelled = bool(report.get("cancelled"))
+        if not cancelled and isinstance(extra, dict) and extra.get("watch_rule") and self._watch_active_inputs:
             wf_folder = extra["watch_rule"].get("folder", "")
             for inp in self._watch_active_inputs:
                 norm_inp = _norm_watch_path(inp)
-                if success:
+                if success and norm_inp not in failed_inputs:
                     self._watch_retries.pop(norm_inp, None)
                 else:
                     tries = self._watch_retries.get(norm_inp, 0) + 1
@@ -950,13 +988,18 @@ class FileeApplicationController(QtCore.QObject):
                         self._watch_seen[wf_folder].discard(os.path.basename(inp))
         self._watch_active_inputs = []
 
-        report = dict(getattr(self.worker, "last_report", {}) or {}) if self.worker is not None else {}
-
         if created:
             self._record_history(action_id, created)
-        first_f = created[0] if (success and created) else ""
+        first_f = created[0] if created else ""
         en = str(self.cfg.get("language", "id")) == "en"
-        if success:
+        if cancelled:
+            title_t = "Cancelled" if en else "Dibatalkan"
+            short_m = message
+        elif success and failed_inputs:
+            title_t = "Some files failed" if en else "Sebagian file gagal"
+            short_m = message if not en else "{0} saved, {1} failed.\n{2}".format(
+                len(created), len(failed_inputs), message.split("\n", 1)[-1])
+        elif success:
             title_t = "Done" if en else "Selesai"
             if report.get("archive"):
                 arc_list = report["archive"]
@@ -975,13 +1018,15 @@ class FileeApplicationController(QtCore.QObject):
         else:
             title_t = "Failed" if en else "Gagal"
             short_m = message
+        if en:
+            short_m = ui_text(short_m, "en")
         self._notify(
             title_t,
             short_m,
-            kind="success" if success else "error",
-            duration_ms=2800 if success else 3600,
+            kind="success" if success and not failed_inputs else "error",
+            duration_ms=2800 if success and not failed_inputs else 5000,
             target_file=first_f,
-            target_dir=out_dir if success else "",
+            target_dir=out_dir if created else "",
         )
 
         # Honest post-compression report dialog (Target vs Actual + optional harder pass)
@@ -989,24 +1034,29 @@ class FileeApplicationController(QtCore.QObject):
         if comp_reports and not (isinstance(extra, dict) and extra.get("watch_rule")):
             from filee_core import tools_ui as _tui
             rdlg = _tui.CompressionReportDialog(comp_reports)
-            rdlg.exec_()
-            if rdlg.retry_harder and rdlg.unmet_items:
-                unmet_srcs = [r["src"] for r in rdlg.unmet_items if os.path.exists(r.get("src", ""))]
+            self._report_open = True
+            try:
+                rdlg.exec_()
+            finally:
+                self._report_open = False
+            if rdlg.retry_harder and rdlg.retry_items:
+                unmet_srcs = [r["src"] for r in rdlg.retry_items if os.path.exists(r.get("src", ""))]
                 if unmet_srcs:
                     retry_extra = dict(extra or {})
                     retry_extra["priority"] = "size_harder"
                     retry_extra["anti_pecah"] = False
-                    retry_extra["allow_pdf_raster"] = True
+                    retry_extra.pop("min_quality", None)
+                    retry_extra.pop("batch_review", None)
                     # Reuse clean stem mapping so user keeps custom names
                     old_map = dict(retry_extra.get("stem_map", {}) or {})
                     retry_map = {}
-                    for r in rdlg.unmet_items:
+                    for r in rdlg.retry_items:
                         s_abs = os.path.abspath(r["src"])
-                        if s_abs in old_map:
-                            retry_map[s_abs] = old_map[s_abs] + "_small"
+                        prior_stem = os.path.splitext(os.path.basename(r["out"]))[0]
+                        retry_map[s_abs] = old_map.get(s_abs, prior_stem) + "_small"
                     retry_extra["stem_map"] = retry_map
-                    QTimer.singleShot(120, lambda f=unmet_srcs, a=action_id, ex=retry_extra: self._start_conversion(f, a, ex))
-                    return
+                    self._job_queue.append((unmet_srcs, action_id, retry_extra))
+                    self._update_queue_tray_action()
 
         logger = self.__dict__.get("_logger")
         if logger is not None:
@@ -1021,12 +1071,22 @@ class FileeApplicationController(QtCore.QObject):
             except Exception:
                 pass
 
-        # Automatically dequeue and run next queued job (FIFO)
+        if self.__dict__.get("_job_queue") and not self.__dict__.get("_queue_scheduled"):
+            self._queue_scheduled = True
+            QTimer.singleShot(80, lambda: self._run_next_queued_job())
+
+    def _run_next_queued_job(self):
         q = self.__dict__.get("_job_queue")
-        if q:
-            next_files, next_action, next_extra = q.pop(0)
-            self._update_queue_tray_action()
-            QTimer.singleShot(80, lambda nf=next_files, na=next_action, ne=next_extra: self._start_conversion(nf, na, ne))
+        if not q:
+            self._queue_scheduled = False
+            return
+        if self.worker is not None and self.worker.isRunning():
+            QTimer.singleShot(30, lambda: self._run_next_queued_job())
+            return
+        self._queue_scheduled = False
+        files, action, extra = q.pop(0)
+        self._update_queue_tray_action()
+        self._start_conversion(files, action, extra)
 
     def _record_history(self, action_id, created_paths):
         if self.cfg.get("no_history", False):
@@ -1105,7 +1165,10 @@ class FileeApplicationController(QtCore.QObject):
             removed = prev - cur
             for rm_name in removed:
                 prev.discard(rm_name)
-                self._watch_pending.pop(_norm_watch_path(os.path.join(folder, rm_name)), None)
+                removed_path = _norm_watch_path(os.path.join(folder, rm_name))
+                self._watch_pending.pop(removed_path, None)
+                self._watch_retries.pop(removed_path, None)
+                self._watch_ignored.pop(removed_path, None)
 
             ext_filter = _parse_watch_extensions(rule.get("extensions", ""))
             ready_paths = []
@@ -1278,7 +1341,7 @@ def run_cli_mode(argv):
         result = {"ok": False, "msg": ""}
         worker.finished_batch.connect(lambda ok, msg, _d, _c: result.update({"ok": ok, "msg": msg}))
         worker.run()
-        print(result["msg"])
+        print(ui_text(result["msg"], cfg.get("language", "id")))
         return 0 if result["ok"] else 1
     return 0
 

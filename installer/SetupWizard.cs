@@ -15,8 +15,8 @@ using Microsoft.Win32;
 [assembly: AssemblyDescription("Installer resmi Filee Classic — Offline File Converter & Donut Menu")]
 [assembly: AssemblyCompany("Filee Classic")]
 [assembly: AssemblyProduct("Filee Classic")]
-[assembly: AssemblyVersion("1.0.0.0")]
-[assembly: AssemblyFileVersion("1.0.0.0")]
+[assembly: AssemblyVersion("1.0.2.0")]
+[assembly: AssemblyFileVersion("1.0.2.0")]
 
 namespace FileeSetup
 {
@@ -38,7 +38,7 @@ namespace FileeSetup
     {
         public const string AppName = "Filee Classic";
         public const string ShortName = "Filee Classic";
-        public const string AppVersion = "1.0.0";
+        public const string AppVersion = "1.0.2";
         public const string AppPublisher = "Filee Classic";
         public const string ExeName = "Filee_Win7.exe";
         public const string RunRegPath = @"Software\Microsoft\Windows\CurrentVersion\Run";
@@ -46,8 +46,26 @@ namespace FileeSetup
         public const string UninstallKey = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\Filee_Win7";
 
         [STAThread]
-        static void Main(string[] args)
+        static int Main(string[] args)
         {
+            if (args.Length > 0 && string.Equals(args[0], "--install-files-only", StringComparison.OrdinalIgnoreCase))
+            {
+                if (args.Length != 2) return 2;
+                try
+                {
+                    string destination = Path.GetFullPath(args[1]);
+                    if (Directory.Exists(destination) && Directory.GetFileSystemEntries(destination).Length != 0)
+                        throw new InvalidOperationException("Pemasangan berkas saja membutuhkan folder kosong.");
+                    PlaceApplication(destination, null);
+                    return 0;
+                }
+                catch (Exception ex)
+                {
+                    Console.Error.WriteLine(ex.Message);
+                    return 1;
+                }
+            }
+
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
 
@@ -66,6 +84,7 @@ namespace FileeSetup
             }
 
             Application.Run(new SetupForm(uninstallMode));
+            return 0;
         }
 
         public static Stream GetEmbedded(string name)
@@ -85,17 +104,85 @@ namespace FileeSetup
             }
         }
 
-        public static void KillRunningFilee()
+        public static bool UsesReparseDirectory(string path)
         {
-            try
+            for (DirectoryInfo dir = new DirectoryInfo(path); dir != null; dir = dir.Parent)
             {
-                ProcessStartInfo psi = new ProcessStartInfo("taskkill.exe", "/F /IM " + ExeName);
-                psi.CreateNoWindow = true;
-                psi.UseShellExecute = false;
-                Process p = Process.Start(psi);
-                if (p != null) p.WaitForExit(3000);
+                if (dir.Exists && (dir.Attributes & FileAttributes.ReparsePoint) != 0)
+                    return true;
             }
-            catch { }
+            return false;
+        }
+
+        public static void RequireTargetClosed(string directory)
+        {
+            string target = Path.GetFullPath(Path.Combine(directory, ExeName));
+            foreach (Process process in Process.GetProcessesByName(Path.GetFileNameWithoutExtension(ExeName)))
+            {
+                using (process)
+                {
+                    string executable;
+                    try
+                    {
+                        executable = process.MainModule.FileName;
+                    }
+                    catch (System.ComponentModel.Win32Exception) { continue; }
+                    catch (InvalidOperationException) { continue; }
+
+                    if (string.Equals(executable, target, StringComparison.OrdinalIgnoreCase))
+                        throw new InvalidOperationException("Tutup Filee di folder tujuan sebelum melanjutkan.");
+                }
+            }
+        }
+
+        public static void PlaceApplication(string directory, Action<int, string> progress)
+        {
+            string root = Path.GetFullPath(directory);
+            string prefix = root.TrimEnd('\\', '/') + Path.DirectorySeparatorChar;
+            if (File.Exists(Path.Combine(root, "portable.flag")))
+                throw new InvalidOperationException("Pilih folder lain. Folder tujuan masih dipakai versi portable.");
+            if (UsesReparseDirectory(root))
+                throw new InvalidOperationException("Folder tujuan berupa tautan atau junction.");
+            Directory.CreateDirectory(root);
+
+            using (Stream input = GetEmbedded("Filee_Win7_Payload.zip"))
+            {
+                if (input == null) throw new InvalidOperationException("Paket aplikasi tidak tersedia.");
+                using (ZipArchive archive = new ZipArchive(input, ZipArchiveMode.Read))
+                {
+                    int total = Math.Max(1, archive.Entries.Count);
+                    int done = 0;
+                    foreach (ZipArchiveEntry entry in archive.Entries)
+                    {
+                        string target = Path.GetFullPath(Path.Combine(root, entry.FullName));
+                        if (!target.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+                            throw new InvalidOperationException("Path paket tidak valid: " + entry.FullName);
+                        string relative = target.Substring(prefix.Length);
+                        if (relative.StartsWith("filee_data" + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)
+                            || string.Equals(relative, "filee_data", StringComparison.OrdinalIgnoreCase)
+                            || string.Equals(relative, "portable.flag", StringComparison.OrdinalIgnoreCase))
+                            continue;
+
+                        string parent = Path.GetDirectoryName(target);
+                        if (UsesReparseDirectory(target) || UsesReparseDirectory(parent)
+                            || (File.Exists(target) && (File.GetAttributes(target) & FileAttributes.ReparsePoint) != 0))
+                            throw new InvalidOperationException("Path tujuan berupa tautan atau junction.");
+                        if (string.IsNullOrEmpty(entry.Name))
+                            Directory.CreateDirectory(target);
+                        else
+                        {
+                            Directory.CreateDirectory(parent);
+                            entry.ExtractToFile(target, true);
+                        }
+                        done++;
+                        if (progress != null && (done % 40 == 0 || done == total))
+                            progress(24 + (int)(50.0 * done / total), "Menyalin komponen (" + done + " / " + total + ")...");
+                    }
+                }
+            }
+
+            if (!File.Exists(Path.Combine(root, ExeName)))
+                throw new InvalidOperationException("Paket tidak berisi " + ExeName);
         }
 
         public static void CreateShortcut(string target, string shortcutPath, string iconPath, string args)
@@ -416,7 +503,6 @@ namespace FileeSetup
         private bool deleteSettingsOnUninstall = false;
         private string installedExe = "";
         private string existingInstallDir = "";
-        private string pendingCleanupDir = "";
         private string lastErrorDetails = "";
 
         private Panel hostPanel = new Panel();
@@ -468,7 +554,6 @@ namespace FileeSetup
             FormClosing += (s, e) =>
             {
                 if (isBusy) e.Cancel = true;
-                else if (!string.IsNullOrEmpty(pendingCleanupDir)) ScheduleFolderCleanup(pendingCleanupDir);
             };
 
             // Title bar
@@ -762,7 +847,7 @@ namespace FileeSetup
                 btnDoneClose.Location = new Point(Width / 2 - 175, hostPanel.Height - 72);
                 btnDoneClose.Click += (s, e) => Close();
 
-                PillButton btnLaunch = new PillButton("Jalankan Filee Classic", PillButton.Kind.Primary);
+                PillButton btnLaunch = new PillButton("Buka Jendela Filee", PillButton.Kind.Primary);
                 btnLaunch.Size = new Size(220, 44);
                 btnLaunch.Location = new Point(Width / 2 - 30, hostPanel.Height - 72);
                 btnLaunch.Click += (s, e) =>
@@ -904,8 +989,8 @@ namespace FileeSetup
                 Label lblD = new Label
                 {
                     Text = deleteSettingsOnUninstall
-                        ? "Seluruh program, pintasan, integrasi Explorer, serta pengaturan pengguna telah dibersihkan."
-                        : "Program, pintasan, dan integrasi Explorer telah dihapus. Pengaturan pengguna tetap disimpan.",
+                        ? "Komponen program dihapus. Pengaturan lama dipindah ke cadangan di folder AppData."
+                        : "Komponen program dihapus. File pengguna dan uninstaller yang sedang berjalan tetap tersimpan.",
                     Font = new Font("Segoe UI", 9.5f),
                     ForeColor = Theme.TextMuted,
                     TextAlign = ContentAlignment.TopCenter,
@@ -936,9 +1021,8 @@ namespace FileeSetup
                 destDir = Path.GetFullPath(destDir);
                 bool existed = Directory.Exists(destDir);
                 Directory.CreateDirectory(destDir);
-                string probe = Path.Combine(destDir, ".filee_write_test");
-                File.WriteAllText(probe, "ok");
-                File.Delete(probe);
+                string probe = Path.Combine(destDir, ".filee_write_test_" + Guid.NewGuid().ToString("N"));
+                using (new FileStream(probe, FileMode.CreateNew, FileAccess.Write, FileShare.None, 4096, FileOptions.DeleteOnClose)) { }
                 if (!existed)
                 {
                     try { Directory.Delete(destDir, false); } catch { }
@@ -990,56 +1074,15 @@ namespace FileeSetup
 
         private void DoInstall(string destDir)
         {
-            string tmpZip = Path.Combine(Path.GetTempPath(), "Filee_Win7_Payload_" + Guid.NewGuid().ToString("N") + ".zip");
             try
             {
-                Report(8, "Menutup proses Filee yang sedang berjalan...");
-                Program.KillRunningFilee();
-
-                Report(16, "Menyiapkan folder instalasi...");
-                Directory.CreateDirectory(destDir);
-                string assetsDir = Path.Combine(destDir, "assets");
-                Directory.CreateDirectory(assetsDir);
-
-                Report(24, "Membaca paket aplikasi Filee...");
-                Program.ExtractResource("Filee_Win7_Payload.zip", tmpZip);
-
-                string fullDestPrefix = destDir.TrimEnd('\\', '/') + Path.DirectorySeparatorChar;
-                using (ZipArchive archive = ZipFile.OpenRead(tmpZip))
-                {
-                    int total = Math.Max(1, archive.Entries.Count);
-                    int done = 0;
-                    foreach (ZipArchiveEntry entry in archive.Entries)
-                    {
-                        string targetPath = Path.GetFullPath(Path.Combine(destDir, entry.FullName));
-                        if (!targetPath.StartsWith(fullDestPrefix, StringComparison.OrdinalIgnoreCase))
-                        {
-                            throw new InvalidOperationException("Path arsip tidak aman: " + entry.FullName);
-                        }
-                        if (string.IsNullOrEmpty(entry.Name))
-                        {
-                            Directory.CreateDirectory(targetPath);
-                        }
-                        else
-                        {
-                            Directory.CreateDirectory(Path.GetDirectoryName(targetPath));
-                            entry.ExtractToFile(targetPath, true);
-                        }
-                        done++;
-                        if (done % 40 == 0 || done == total)
-                        {
-                            int pct = 24 + (int)(50.0 * done / total);
-                            Report(pct, "Mengekstrak komponen (" + done + " / " + total + ")...");
-                        }
-                    }
-                }
-
+                Report(8, "Memeriksa folder instalasi...");
+                Program.RequireTargetClosed(destDir);
+                Program.PlaceApplication(destDir, Report);
                 installedExe = Path.Combine(destDir, Program.ExeName);
 
-                Report(78, "Menyalin ikon dan membuat uninstaller...");
-                string icoPath = Path.Combine(assetsDir, "filee.ico");
-                Program.ExtractResource("filee.ico", icoPath);
-                Program.ExtractResource("filee.png", Path.Combine(assetsDir, "filee.png"));
+                Report(78, "Membuat uninstaller...");
+                string icoPath = Path.Combine(destDir, "assets", "filee.ico");
 
                 string uninstExe = Path.Combine(destDir, "Uninstall.exe");
                 File.Copy(Application.ExecutablePath, uninstExe, true);
@@ -1080,6 +1123,17 @@ namespace FileeSetup
                         rk.SetValue(Program.RunValueName, "\"" + installedExe + "\" --tray");
                     }
                 }
+                else
+                {
+                    using (RegistryKey rk = Registry.CurrentUser.OpenSubKey(Program.RunRegPath, true))
+                    {
+                        if (rk != null)
+                        {
+                            rk.DeleteValue(Program.RunValueName, false);
+                            rk.DeleteValue("Filee_Win7", false);
+                        }
+                    }
+                }
 
                 Report(97, "Mendaftarkan ke Control Panel (Programs and Features)...");
                 using (RegistryKey rk = Registry.CurrentUser.CreateSubKey(Program.UninstallKey))
@@ -1094,6 +1148,10 @@ namespace FileeSetup
                     rk.SetValue("NoRepair", 1, RegistryValueKind.DWord);
                 }
 
+                // Start in tray mode so the background monitor is ready without
+                // opening the donut menu or dashboard on top of the user's work.
+                try { Process.Start(installedExe, "--tray"); } catch { }
+
                 Report(100, "Selesai!");
                 Invoke(new Action(() => { isBusy = false; state = ViewState.Done; RenderState(); }));
             }
@@ -1102,22 +1160,18 @@ namespace FileeSetup
                 lastErrorDetails = ex.ToString();
                 Invoke(new Action(() => { isBusy = false; state = ViewState.Failed; RenderState(); }));
             }
-            finally
-            {
-                try { if (File.Exists(tmpZip)) File.Delete(tmpZip); } catch { }
-            }
         }
 
         private void DoUninstall()
         {
             try
             {
-                Report(15, "Menutup proses Filee yang sedang berjalan...");
-                Program.KillRunningFilee();
-
+                Report(15, "Memeriksa folder instalasi...");
                 string installDir = existingInstallDir;
                 if (string.IsNullOrEmpty(installDir))
-                    installDir = Path.GetDirectoryName(Application.ExecutablePath) ?? "";
+                    throw new InvalidOperationException("Lokasi instalasi Filee tidak ditemukan.");
+                Program.RequireTargetClosed(installDir);
+                RemoveInstalledFiles(installDir);
 
                 Report(35, "Menghapus integrasi klik kanan Explorer & Startup...");
                 string[] keys = new string[] {
@@ -1150,22 +1204,13 @@ namespace FileeSetup
                 string desktopLnk2 = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "Filee Classic.lnk");
                 try { if (File.Exists(desktopLnk2)) File.Delete(desktopLnk2); } catch { }
                 string startMenu = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs), "Filee");
-                try { if (Directory.Exists(startMenu)) Directory.Delete(startMenu, true); } catch { }
+                DeleteKnownFiles(startMenu, Program.AppName + ".lnk", "Hapus " + Program.AppName + ".lnk");
 
                 if (deleteSettingsOnUninstall)
                 {
                     Report(75, "Menghapus pengaturan & riwayat pengguna...");
                     string appDataDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Filee");
-                    try { if (Directory.Exists(appDataDir)) Directory.Delete(appDataDir, true); } catch { }
-                    string localAppDataDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Filee");
-                    try { if (Directory.Exists(localAppDataDir)) Directory.Delete(localAppDataDir, true); } catch { }
-                }
-
-                Report(92, "Menyiapkan pembersihan folder aplikasi...");
-                string cleanInstallDir = installDir.TrimEnd('\\', '/');
-                if (!string.IsNullOrEmpty(cleanInstallDir) && Directory.Exists(cleanInstallDir) && File.Exists(Path.Combine(cleanInstallDir, Program.ExeName)))
-                {
-                    pendingCleanupDir = cleanInstallDir;
+                    BackupUserSettings(appDataDir);
                 }
 
                 Report(100, "Selesai!");
@@ -1178,20 +1223,60 @@ namespace FileeSetup
             }
         }
 
-        private void ScheduleFolderCleanup(string cleanInstallDir)
+        private static void DeleteKnownFiles(string directory, params string[] names)
         {
-            try
+            if (!Directory.Exists(directory) || Program.UsesReparseDirectory(directory)) return;
+            foreach (string name in names)
+                File.Delete(Path.Combine(directory, name));
+            if (Directory.GetFileSystemEntries(directory).Length == 0)
+                Directory.Delete(directory, false);
+        }
+
+        private static void BackupUserSettings(string directory)
+        {
+            if (!Directory.Exists(directory) || Program.UsesReparseDirectory(directory)) return;
+            string backup = directory + "_Backup_" + Guid.NewGuid().ToString("N");
+            string[] names = { "settings.json", "history.json", "filee.log", "filee.log.1", "filee.log.2", "filee.log.3" };
+            foreach (string name in names)
             {
-                ProcessStartInfo psi = new ProcessStartInfo(
-                    "cmd.exe",
-                    "/c ping 127.0.0.1 -n 4 > nul & rmdir /s /q \"" + cleanInstallDir + "\""
-                );
-                psi.CreateNoWindow = true;
-                psi.UseShellExecute = false;
-                psi.WorkingDirectory = Path.GetTempPath();
-                Process.Start(psi);
+                string original = Path.Combine(directory, name);
+                if (File.Exists(original) && (File.GetAttributes(original) & FileAttributes.ReparsePoint) == 0)
+                {
+                    Directory.CreateDirectory(backup);
+                    File.Move(original, Path.Combine(backup, name));
+                }
             }
-            catch { }
+        }
+
+        private static void RemoveInstalledFiles(string installDir)
+        {
+            string root = Path.GetFullPath(installDir);
+            if (!File.Exists(Path.Combine(root, Program.ExeName)) || Program.UsesReparseDirectory(root))
+                throw new InvalidOperationException("Folder instalasi Filee tidak dapat diverifikasi.");
+            string prefix = root.TrimEnd('\\', '/') + Path.DirectorySeparatorChar;
+            var files = new System.Collections.Generic.List<string>();
+            using (Stream stream = Program.GetEmbedded("Filee_Win7_Payload.zip"))
+            {
+                if (stream == null) throw new InvalidOperationException("Daftar file instalasi tidak tersedia.");
+                using (var archive = new ZipArchive(stream, ZipArchiveMode.Read))
+                    foreach (ZipArchiveEntry entry in archive.Entries)
+                        if (!string.IsNullOrEmpty(entry.Name)) files.Add(entry.FullName);
+            }
+            files.Add(Path.Combine("assets", "filee.ico"));
+            files.Add(Path.Combine("assets", "filee.png"));
+            foreach (string relative in files)
+            {
+                string target = Path.GetFullPath(Path.Combine(root, relative));
+                if (!target.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+                    throw new InvalidOperationException("Path paket tidak valid.");
+                string local = target.Substring(prefix.Length);
+                if (local.StartsWith("filee_data" + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(local, "portable.flag", StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(target, Application.ExecutablePath, StringComparison.OrdinalIgnoreCase))
+                    continue;
+                if (File.Exists(target) && !Program.UsesReparseDirectory(Path.GetDirectoryName(target)))
+                    File.Delete(target);
+            }
         }
     }
 }

@@ -13,6 +13,9 @@ env/
 # Build & distribution outputs
 build/
 dist/
+build_*/
+dist_*/
+artifacts/
 *.spec
 
 # Runtime user data & logs (never commit personal settings/history/logs)

@@ -10,6 +10,7 @@ import re
 
 from PyQt5 import QtCore, QtGui, QtWidgets
 from PyQt5.QtCore import Qt, pyqtSignal
+from .win7_compat import active_theme_palette
 
 
 WINDOWS_INVALID_CHARS = set('<>:"/\\|?*')
@@ -451,14 +452,14 @@ class SingleOutputControlWidget(QtWidgets.QWidget):
         out_dir = self.ed_dir.text().strip()
         ok, err = validate_filename_stem(stem)
         if not ok:
-            self.lbl_status.setText("Error: " + err)
-            self.lbl_status.setStyleSheet("color: #EF4444; font-size: 8.8pt; font-weight: bold;")
+            self.lbl_status.setText("Tidak Valid: " + err)
+            self.lbl_status.setStyleSheet("color: {0}; font-size: 8.8pt; font-weight: bold;".format(active_theme_palette()["error"]))
             self.validity_changed.emit(False, err)
             return
         if not out_dir or not os.path.isdir(out_dir):
-            msg = "Folder tujuan tidak valid atau belum ada."
-            self.lbl_status.setText("Error: " + msg)
-            self.lbl_status.setStyleSheet("color: #EF4444; font-size: 8.8pt; font-weight: bold;")
+            msg = "Folder tujuan tidak ditemukan. Pilih folder lain."
+            self.lbl_status.setText("Tidak Valid: " + msg)
+            self.lbl_status.setStyleSheet("color: {0}; font-size: 8.8pt; font-weight: bold;".format(active_theme_palette()["error"]))
             self.validity_changed.emit(False, msg)
             return
         full_p = os.path.join(out_dir, stem + self.ext)
@@ -467,12 +468,12 @@ class SingleOutputControlWidget(QtWidgets.QWidget):
             and bool(find_existing_archive_family(out_dir, stem, self.ext))
         )
         if has_existing:
-            note = "File/volume sudah ada — akan diganti bersih." if self._overwrite else "File/volume sudah ada — otomatis disimpan dengan nama unik."
-            self.lbl_status.setText("Info: " + note)
-            self.lbl_status.setStyleSheet("color: #F59E0B; font-size: 8.8pt;")
+            note = "Akan ditimpa." if self._overwrite else "Nama hasil akan disesuaikan."
+            self.lbl_status.setText("Catatan: " + note)
+            self.lbl_status.setStyleSheet("color: {0}; font-size: 8.8pt;".format(active_theme_palette()["warning"]))
         else:
-            self.lbl_status.setText("Pratinjau: " + stem + self.ext)
-            self.lbl_status.setStyleSheet("color: #2ECC71; font-size: 8.8pt;")
+            self.lbl_status.setText("Hasil: " + stem + self.ext)
+            self.lbl_status.setStyleSheet("color: {0}; font-size: 8.8pt;".format(active_theme_palette()["success"]))
         self.validity_changed.emit(True, "")
 
     def get_output_stem(self):
@@ -514,20 +515,20 @@ class MultiFileOutputNamingWidget(QtWidgets.QWidget):
         # Quick Prefix / Suffix row
         quick_row = QtWidgets.QHBoxLayout()
         quick_row.setSpacing(8)
-        quick_row.addWidget(QtWidgets.QLabel("Prefix:"))
+        quick_row.addWidget(QtWidgets.QLabel("Awalan:"))
         self.ed_prefix = QtWidgets.QLineEdit("")
         self.ed_prefix.setPlaceholderText("Awalan (opsional)")
         self.ed_prefix.textChanged.connect(self._recompute_table)
         quick_row.addWidget(self.ed_prefix, 1)
 
-        quick_row.addWidget(QtWidgets.QLabel("Suffix:"))
+        quick_row.addWidget(QtWidgets.QLabel("Akhiran:"))
         self.ed_suffix = QtWidgets.QLineEdit(default_suffix)
         self.ed_suffix.setPlaceholderText("Akhiran (opsional)")
         self.ed_suffix.textChanged.connect(self._recompute_table)
         quick_row.addWidget(self.ed_suffix, 1)
 
-        btn_reset = QtWidgets.QPushButton("Reset Edit")
-        btn_reset.setToolTip("Kembalikan nama yang diedit manual mengikuti pola Prefix/Suffix")
+        btn_reset = QtWidgets.QPushButton("Atur Ulang")
+        btn_reset.setToolTip("Pulihkan nama sesuai awalan dan akhiran.")
         btn_reset.clicked.connect(self._reset_manual_edits)
         quick_row.addWidget(btn_reset)
         lay.addLayout(quick_row)
@@ -535,7 +536,7 @@ class MultiFileOutputNamingWidget(QtWidgets.QWidget):
         # Parent folder prefix toggle + Destination folder
         opt_row = QtWidgets.QHBoxLayout()
         opt_row.setSpacing(10)
-        self.chk_parent_prefix = QtWidgets.QCheckBox("Gunakan nama folder induk sebagai prefix")
+        self.chk_parent_prefix = QtWidgets.QCheckBox("Awalan dari folder")
         self.chk_parent_prefix.toggled.connect(self._recompute_table)
         opt_row.addWidget(self.chk_parent_prefix)
         opt_row.addStretch()
@@ -543,14 +544,14 @@ class MultiFileOutputNamingWidget(QtWidgets.QWidget):
 
         dir_row = QtWidgets.QHBoxLayout()
         dir_row.setSpacing(6)
-        dir_row.addWidget(QtWidgets.QLabel("Lokasi Simpan:"))
+        dir_row.addWidget(QtWidgets.QLabel("Folder Hasil:"))
         default_dir = ""
         if self.cfg.get("output_mode") == "custom_folder":
             cdir = str(self.cfg.get("custom_output_dir", "") or "").strip()
             if cdir and os.path.isdir(cdir):
                 default_dir = cdir
         self.ed_dir = QtWidgets.QLineEdit(default_dir)
-        self.ed_dir.setPlaceholderText("Kosong = folder yang sama dengan masing-masing file sumber")
+        self.ed_dir.setPlaceholderText("Kosong = folder sumber")
         self.ed_dir.textChanged.connect(self._recompute_table)
         btn_dir = QtWidgets.QPushButton("Pilih...")
         btn_dir.clicked.connect(self._pick_dir)
@@ -560,14 +561,13 @@ class MultiFileOutputNamingWidget(QtWidgets.QWidget):
 
         # Editable preview table
         self.tbl = QtWidgets.QTableWidget(len(self.files), 3)
-        self.tbl.setHorizontalHeaderLabels(["File Sumber", "Nama Hasil (Bisa Diedit)", "Pratinjau Akhir & Status"])
+        self.tbl.setHorizontalHeaderLabels(["Sumber", "Nama Hasil", "Hasil"])
         self.tbl.verticalHeader().setVisible(False)
         self.tbl.setMinimumHeight(140)
         self.tbl.setMaximumHeight(220)
         hdr = self.tbl.horizontalHeader()
-        hdr.setSectionResizeMode(0, QtWidgets.QHeaderView.ResizeToContents)
-        hdr.setSectionResizeMode(1, QtWidgets.QHeaderView.Stretch)
-        hdr.setSectionResizeMode(2, QtWidgets.QHeaderView.Stretch)
+        hdr.setSectionResizeMode(QtWidgets.QHeaderView.Stretch)
+        self.tbl.horizontalHeaderItem(1).setToolTip("Klik dua kali untuk mengubah nama.")
         self.tbl.itemChanged.connect(self._on_item_edited)
         lay.addWidget(self.tbl, 1)
 
@@ -672,36 +672,37 @@ class MultiFileOutputNamingWidget(QtWidgets.QWidget):
                 if info["error"]:
                     err_cnt += 1
                     it_prev.setText("{0}  [KONFLIK: {1}]".format(info["filename"], info["error"]))
-                    it_prev.setForeground(QtGui.QColor("#EF4444"))
+                    it_prev.setForeground(QtGui.QColor(active_theme_palette()["error"]))
                 elif info["warning"]:
                     warn_cnt += 1
                     it_prev.setText("{0}  ({1})".format(info["filename"], info["warning"]))
-                    it_prev.setForeground(QtGui.QColor("#F59E0B"))
+                    it_prev.setForeground(QtGui.QColor(active_theme_palette()["warning"]))
                 else:
                     it_prev.setText(info["filename"])
-                    it_prev.setForeground(QtGui.QColor("#2ECC71"))
+                    it_prev.setForeground(QtGui.QColor(active_theme_palette()["success"]))
+                it_prev.setToolTip(it_prev.text())
 
             if dir_invalid:
                 self._has_errors = True
-                msg = "Folder tujuan tidak valid atau belum ada."
-                self.lbl_summary.setText("Error: " + msg)
-                self.lbl_summary.setStyleSheet("color: #EF4444; font-size: 8.8pt; font-weight: bold;")
+                msg = "Folder tujuan tidak ditemukan. Pilih folder lain."
+                self.lbl_summary.setText("Tidak Valid: " + msg)
+                self.lbl_summary.setStyleSheet("color: {0}; font-size: 8.8pt; font-weight: bold;".format(active_theme_palette()["error"]))
                 self.validity_changed.emit(False, msg)
             elif err_cnt > 0:
                 self._has_errors = True
-                msg = "Ditemukan {0} nama duplikat atau tidak valid. Ubah nama yang bertanda merah sebelum lanjut.".format(err_cnt)
-                self.lbl_summary.setText("Error: " + msg)
-                self.lbl_summary.setStyleSheet("color: #EF4444; font-size: 8.8pt; font-weight: bold;")
+                msg = "{0} nama bentrok atau tidak valid. Perbaiki sebelum lanjut.".format(err_cnt)
+                self.lbl_summary.setText("Tidak Valid: " + msg)
+                self.lbl_summary.setStyleSheet("color: {0}; font-size: 8.8pt; font-weight: bold;".format(active_theme_palette()["error"]))
                 self.validity_changed.emit(False, msg)
             elif warn_cnt > 0:
                 self._has_errors = False
-                self.lbl_summary.setText("Catatan: {0} file sudah ada di folder tujuan (akan disesuaikan otomatis).".format(warn_cnt))
-                self.lbl_summary.setStyleSheet("color: #F59E0B; font-size: 8.8pt;")
+                self.lbl_summary.setText("Diperbaiki: {0} nama".format(warn_cnt))
+                self.lbl_summary.setStyleSheet("color: {0}; font-size: 8.8pt;".format(active_theme_palette()["warning"]))
                 self.validity_changed.emit(True, "")
             else:
                 self._has_errors = False
-                self.lbl_summary.setText("Siap memproses {0} file tanpa konflik nama.".format(len(self.files)))
-                self.lbl_summary.setStyleSheet("color: #2ECC71; font-size: 8.8pt;")
+                self.lbl_summary.setText("Siap: {0} file".format(len(self.files)))
+                self.lbl_summary.setStyleSheet("color: {0}; font-size: 8.8pt;".format(active_theme_palette()["success"]))
                 self.validity_changed.emit(True, "")
         finally:
             self._updating_table = False

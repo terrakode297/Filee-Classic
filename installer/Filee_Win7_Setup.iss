@@ -1,8 +1,8 @@
-; Inno Setup Script for Filee Classic v1.0.0
+; Inno Setup Script for Filee Classic v1.0.2
 ; Windows 7 SP1 64-bit (x64) & Modern Windows Installer
 
 #define MyAppName "Filee Classic"
-#define MyAppVersion "1.0.0"
+#define MyAppVersion "1.0.2"
 #define MyAppPublisher "Filee Classic"
 #define MyAppExeName "Filee_Win7.exe"
 
@@ -39,10 +39,10 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 [Tasks]
 Name: "desktopicon"; Description: "Create a &desktop shortcut"; GroupDescription: "Additional icons:"; Flags: checkedonce
 Name: "contextmenu"; Description: "Install Explorer context menu ""Convert with Filee"""; GroupDescription: "Windows Integration:"; Flags: checkedonce
-Name: "startup"; Description: "Run Filee at Windows startup"; GroupDescription: "Windows Integration:"; Flags: checkedonce
+Name: "startup"; Description: "Run Filee in the background at Windows startup"; GroupDescription: "Windows Integration:"; Flags: checkedonce
 
 [Files]
-Source: "..\dist\Filee_Win7\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "..\dist\Filee_Win7\*"; DestDir: "{app}"; Excludes: "\filee_data\*,\portable.flag"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "..\assets\filee.ico"; DestDir: "{app}\assets"; Flags: ignoreversion
 Source: "..\assets\filee.png"; DestDir: "{app}\assets"; Flags: ignoreversion
 
@@ -66,10 +66,7 @@ Root: HKCU; Subkey: "Software\Classes\Directory\shell\FileeConvert\command"; Val
 Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "FileeWin7Portable"; ValueData: """{app}\{#MyAppExeName}"" --tray"; Flags: uninsdeletevalue; Tasks: startup
 
 [Run]
-Filename: "{app}\{#MyAppExeName}"; Description: "Launch Filee"; Flags: nowait postinstall skipifsilent
-
-[UninstallDelete]
-Type: filesandordirs; Name: "{app}"
+Filename: "{app}\{#MyAppExeName}"; Parameters: "--tray"; Description: "Start Filee in the background"; Flags: nowait postinstall skipifsilent
 
 [Code]
 function PrepareToInstall(var NeedsRestart: Boolean): String;
@@ -78,5 +75,9 @@ var
 begin
   // Ensure any running instance of Filee_Win7.exe is closed before overwriting
   Exec('taskkill.exe', '/F /IM Filee_Win7.exe', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+  // Clear any earlier Filee startup registration. The optional startup task
+  // recreates it only when the user explicitly selects that task.
+  RegDeleteValue(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Run', 'FileeWin7Portable');
+  RegDeleteValue(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Run', 'Filee_Win7');
   Result := '';
 end;

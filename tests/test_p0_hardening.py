@@ -140,6 +140,15 @@ def test_p0_3_storage_and_config(tmp):
         cs = f.read()
     assert_true("deleteSettingsOnUninstall = false;" in cs, "SetupWizard.cs defaults deleteSettingsOnUninstall to false")
     assert_true("cbDelSettings.Checked = false;" in cs, "SetupWizard.cs unchecks delete-settings box by default")
+    assert_true("cbStartup.Checked = true;" in cs, "Native installer enables background startup by default")
+    assert_true('Process.Start(installedExe, "--tray")' in cs, "Native installer starts Filee hidden in tray mode")
+    assert_true('rk.DeleteValue(Program.RunValueName, false);' in cs, "Native installer clears prior Filee startup when disabled")
+    py_setup = open(os.path.join(ROOT, "installer", "setup_wizard.py"), encoding="utf-8").read()
+    assert_true("cb_launch.setChecked(True)" in py_setup and 'installed_exe, "--tray"' in py_setup,
+                "Python installer starts Filee hidden in tray mode after setup")
+    assert_true("RegDeleteValue(HKCU, 'Software\\Microsoft\\Windows\\CurrentVersion\\Run', 'FileeWin7Portable');" in iss,
+                "Inno installer clears prior Filee startup when task is disabled")
+    assert_true('Parameters: "--tray"' in iss, "Inno installer starts Filee in tray mode after setup")
     with open(os.path.join(ROOT, "build_exe.bat"), "r", encoding="utf-8") as f:
         bat = f.read()
     assert_true(r"dist\Filee_Win7\Filee_Win7.exe" in bat, "build_exe.bat prints accurate --onedir output path")
@@ -315,6 +324,14 @@ def test_p0_1_watch_folder(tmp):
             )
     bad_runs = [d for d in dispatched if d[0] == [bad_jpg]]
     assert_true(len(bad_runs) == appmod.WATCH_MAX_RETRIES, f"Failing watch file stops after {appmod.WATCH_MAX_RETRIES} retries (ran {len(bad_runs)}x)")
+
+    os.unlink(bad_jpg)
+    ctrl._poll_watch_folders()
+    Image.new("RGB", (32, 32), "green").save(bad_jpg, "JPEG")
+    ctrl._poll_watch_folders()
+    ctrl._poll_watch_folders()
+    assert_true(len([d for d in dispatched if d[0] == [bad_jpg]]) == len(bad_runs) + 1,
+                "A previously failed file can be replaced by a new file with the same name")
 
 
 def test_p0_4_cancellation(tmp):

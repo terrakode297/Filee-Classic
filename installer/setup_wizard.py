@@ -131,7 +131,22 @@ class InstallWorker(QThread):
                     winreg.HKEY_CURRENT_USER,
                     r"Software\Microsoft\Windows\CurrentVersion\Run",
                 ) as k:
-                    winreg.SetValueEx(k, "Filee_Win7", 0, winreg.REG_SZ, f'"{dst_exe}" --tray')
+                    winreg.SetValueEx(k, "FileeWin7Portable", 0, winreg.REG_SZ, f'"{dst_exe}" --tray')
+            else:
+                try:
+                    with winreg.OpenKey(
+                        winreg.HKEY_CURRENT_USER,
+                        r"Software\Microsoft\Windows\CurrentVersion\Run",
+                        0,
+                        winreg.KEY_SET_VALUE,
+                    ) as k:
+                        for value_name in ("FileeWin7Portable", "Filee_Win7"):
+                            try:
+                                winreg.DeleteValue(k, value_name)
+                            except FileNotFoundError:
+                                pass
+                except OSError:
+                    pass
 
             self.progress.emit(95, "Registering in Programs and Features...")
             with winreg.CreateKey(winreg.HKEY_CURRENT_USER, UNINSTALL_KEY) as k:
@@ -302,7 +317,7 @@ class FinishPage(QWizardPage):
 
     def validatePage(self):
         if self.cb_launch.isChecked() and os.path.exists(self.install_page.installed_exe):
-            subprocess.Popen([self.install_page.installed_exe], close_fds=True)
+            subprocess.Popen([self.install_page.installed_exe, "--tray"], close_fds=True)
         return True
 
 
@@ -346,8 +361,13 @@ def run_uninstall():
     if os.path.exists(desktop_lnk):
         os.remove(desktop_lnk)
     start_menu = os.path.join(os.environ.get("APPDATA", ""), r"Microsoft\Windows\Start Menu\Programs\Filee")
-    if os.path.exists(start_menu):
-        shutil.rmtree(start_menu, ignore_errors=True)
+    if os.path.isdir(start_menu):
+        for filename in (f"{APP_NAME}.lnk", f"Uninstall {APP_NAME}.lnk"):
+            shortcut = os.path.join(start_menu, filename)
+            if os.path.isfile(shortcut):
+                os.remove(shortcut)
+        if not os.listdir(start_menu):
+            os.rmdir(start_menu)
     QMessageBox.information(None, f"Uninstall {APP_NAME}", f"{APP_NAME} has been uninstalled.")
 
 

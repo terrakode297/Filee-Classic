@@ -2,7 +2,7 @@
 setlocal
 title Build Filee Classic (Clean Windows 7 SP1 x64 Pinned Venv)
 echo ============================================================================
-echo  Filee Classic v1.0.0 - Clean Windows 7 SP1 x64 Pinned Build (.venv_win7)
+echo  Filee Classic v1.0.2 - Clean Windows 7 SP1 x64 Pinned Build (.venv_win7)
 echo ============================================================================
 
 set "PY38=C:\Users\baiha\AppData\Local\Programs\Python\Python38\python.exe"

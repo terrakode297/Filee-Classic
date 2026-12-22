@@ -125,6 +125,10 @@ def test_multi_job_fifo_queue(tmp):
     orig_start = ctrl._start_conversion
     ctrl._start_conversion = lambda fs, aid, ex=None: dequeued.append((fs, aid))
     fake_w2._running = False
+    ctrl._report_open = True
+    orig_start(["new-during-report.png"], "img_png", {})
+    ctrl._report_open = False
+    assert_true(ctrl._job_queue[-1][0] == ["new-during-report.png"], "New job waits while a report is open")
     ctrl._on_conversion_finished("img_png", True, "OK", tmp, [], {})
     # Process single-shot timer
     QtCore.QCoreApplication.processEvents()
@@ -132,7 +136,20 @@ def test_multi_job_fifo_queue(tmp):
     time.sleep(0.12)
     QtCore.QCoreApplication.processEvents()
     assert_true(len(dequeued) == 1 and dequeued[0] == (["alpha.png"], "img_jpg"), f"FIFO dequeued first pending job automatically: {dequeued}")
-    assert_true(len(ctrl._job_queue) == 1 and ctrl._job_queue[0][0] == ["beta.png"], "Second pending job remains next in queue")
+    assert_true(len(ctrl._job_queue) == 2 and ctrl._job_queue[0][0] == ["beta.png"], "Second pending job remains next in queue")
+
+
+def test_portable_instance_isolation(tmp):
+    first = os.path.join(tmp, "portable-a")
+    second = os.path.join(tmp, "portable-b")
+    for path in (first, second):
+        os.makedirs(path)
+        with open(os.path.join(path, "portable.flag"), "wb"):
+            pass
+    name = appmod._instance_server_name(first)
+    assert_true(name == appmod._instance_server_name(os.path.join(first, ".")), "Same portable folder reuses its instance")
+    assert_true(name != appmod._instance_server_name(second), "Portable folders use separate instances")
+    assert_true(name != appmod._instance_server_name(tmp), "Installed and portable copies use separate instances")
 
 
 def test_archive_ops_modularity():
@@ -150,6 +167,7 @@ def main():
         test_logging_and_redaction(tmp)
         test_multi_job_fifo_queue(tmp)
         test_archive_ops_modularity()
+        test_portable_instance_isolation(tmp)
         print("\nALL_FOUNDATION_HARDENING_TESTS_PASSED!")
     finally:
         shutil.rmtree(tmp, ignore_errors=True)

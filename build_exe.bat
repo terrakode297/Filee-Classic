@@ -1,8 +1,8 @@
 @echo off
 setlocal
-title Build Filee Classic v1.0.0 - Windows 7 SP1 64-bit (.exe)
+title Build Filee Classic v1.0.2 - Windows 7 SP1 64-bit (.exe)
 echo ============================================================================
-echo  Memulai Build Filee Classic v1.0.0 (Python 3.8.10 64-bit + PyQt5 5.15.9)
+echo  Memulai Build Filee Classic v1.0.2 (Python 3.8.10 64-bit + PyQt5 5.15.9)
 echo  Mode: Filee Classic UI + Full iLovePDF + Lossless + Win7 SP1 Safe
 echo ============================================================================
 
@@ -65,6 +65,7 @@ python -m PyInstaller ^
     --hidden-import "filee_core.i18n" ^
     --hidden-import "filee_core.profiles" ^
     --hidden-import "filee_core.converters" ^
+    --hidden-import "filee_core.file_ops" ^
     --hidden-import "filee_core.tools_ui" ^
     --hidden-import "filee_core.donut_menu" ^
     --hidden-import "filee_core.toast" ^

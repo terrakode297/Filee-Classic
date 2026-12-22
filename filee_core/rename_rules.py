@@ -9,15 +9,15 @@ import re
 import datetime
 
 RENAME_STEP_KINDS = [
-    ("replace", "Ganti teks (Find -> Replace)"),
-    ("remove", "Hapus teks (Remove)"),
-    ("prefix", "Tambah awalan (Prefix)"),
-    ("suffix", "Tambah akhiran (Suffix)"),
-    ("regex", "Ganti Regex (Pattern -> Replace)"),
-    ("strip_spaces", "Ganti spasi menjadi '_'"),
-    ("lower", "Huruf kecil semua (lowercase)"),
-    ("upper", "Huruf besar semua (UPPERCASE)"),
-    ("title", "Huruf Kapital Awal Kata"),
+    ("replace", "Ganti Teks"),
+    ("remove", "Hapus Teks"),
+    ("prefix", "Tambah Awalan"),
+    ("suffix", "Tambah Akhiran"),
+    ("regex", "Ganti Pola"),
+    ("strip_spaces", "Ganti Spasi"),
+    ("lower", "Huruf Kecil"),
+    ("upper", "Huruf Kapital"),
+    ("title", "Kapital Kata"),
 ]
 
 RENAME_TOKENS = [
@@ -29,37 +29,37 @@ RENAME_TOKENS = [
 
 RENAME_RECIPES = [
     {
-        "title": "Ganti spasi dengan underscore (_)",
+        "title": "Ganti Spasi",
         "example": "laporan bulanan -> laporan_bulanan",
         "step": {"kind": "strip_spaces", "find": "", "replace": ""},
     },
     {
-        "title": "Tambah tanggal di akhir nama",
+        "title": "Tambah Tanggal",
         "example": "foto -> foto_2026-12-15",
         "step": {"kind": "suffix", "find": "", "replace": "_{date}"},
     },
     {
-        "title": "Tambah awalan 'hasil_'",
+        "title": "Tambah Awalan",
         "example": "dokumen -> hasil_dokumen",
         "step": {"kind": "prefix", "find": "", "replace": "hasil_"},
     },
     {
-        "title": "Ubah ke huruf kecil semua",
+        "title": "Huruf Kecil",
         "example": "INVOICE_2026 -> invoice_2026",
         "step": {"kind": "lower", "find": "", "replace": ""},
     },
     {
-        "title": "Hapus tanda kurung & isinya",
+        "title": "Hapus Kurung",
         "example": "file (1) -> file",
         "step": {"kind": "regex", "find": r"\s*\([^)]*\)", "replace": ""},
     },
     {
-        "title": "Hapus semua angka",
+        "title": "Hapus Angka",
         "example": "scan001 -> scan",
         "step": {"kind": "regex", "find": r"\d+", "replace": ""},
     },
     {
-        "title": "Ganti tanda hubung '-' menjadi '_'",
+        "title": "Ganti Tanda Hubung",
         "example": "data-baru -> data_baru",
         "step": {"kind": "replace", "find": "-", "replace": "_"},
     },

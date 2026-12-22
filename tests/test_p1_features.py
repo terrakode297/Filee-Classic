@@ -119,8 +119,8 @@ def test_p1_2_honest_compression(tmp):
     # 1. CustomCompressDialog exposes priority, PDF warning, and output naming
     cdlg = tui.CustomCompressDialog([pdf_p], is_pdf=True, cfg=dict(wc.DEFAULT_CONFIG))
     assert_true(cdlg.rb_quality.isChecked() and not cdlg.rb_size.isChecked(), "CustomCompressDialog defaults to Prioritas Kualitas")
-    assert_true("diseleksi" in cdlg.lbl_pdf_warn.text().lower(), "PDF dialog warns about losing selectable text on rasterization")
-    assert_true(cdlg.chk_allow_raster.isChecked(), "PDF allow_raster option present")
+    assert_true("tidak bisa dicari atau dipilih" in cdlg.lbl_pdf_warn.text().lower(), "PDF dialog warns about losing selectable text on rasterization")
+    assert_true(not cdlg.chk_allow_raster.isChecked(), "PDF rasterization remains opt-in")
 
     # 2. Lossless-only PDF mode (allow_pdf_raster=False) with tiny impossible target (2 KB):
     #    MUST preserve selectable text AND honestly report target_met=False!

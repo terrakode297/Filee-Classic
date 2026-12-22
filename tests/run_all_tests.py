@@ -12,6 +12,9 @@ SUITES = [
     "tests/test_p1_features.py",
     "tests/test_p1_archive_hardening.py",
     "tests/test_image_and_ui_ready.py",
+    "tests/test_image_workflows.py",
+    "tests/test_theme_readability.py",
+    "tests/test_update_checker.py",
 ]
 
 
@@ -28,7 +31,7 @@ def main():
             print("\nFAILED SUITE:", rel, "exit code:", r.returncode)
             sys.exit(r.returncode)
     print("\n" + "=" * 72)
-    print("ALL_5_REPO_TEST_SUITES_PASSED!")
+    print("ALL_REPO_TEST_SUITES_PASSED!")
     print("=" * 72)
 
 

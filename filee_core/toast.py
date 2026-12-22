@@ -14,6 +14,7 @@ from PyQt5.QtCore import Qt
 
 from .win7_compat import is_dwm_aero_enabled, IS_WINDOWS
 from .icons import get_svg_pixmap, get_svg_icon
+from .i18n import ui_text
 
 
 class FileeToastCard(QtWidgets.QWidget):
@@ -87,10 +88,10 @@ class FileeToastCard(QtWidgets.QWidget):
         brow = QtWidgets.QHBoxLayout(self.btn_row_wrap)
         brow.setContentsMargins(0, 2, 0, 0)
         brow.setSpacing(6)
-        self.btn_open_file = QtWidgets.QPushButton("Buka")
+        self.btn_open_file = QtWidgets.QPushButton("Buka File")
         self.btn_open_file.setCursor(Qt.PointingHandCursor)
         self.btn_open_file.clicked.connect(self._open_file)
-        self.btn_open_dir = QtWidgets.QPushButton("Folder")
+        self.btn_open_dir = QtWidgets.QPushButton("Buka Folder")
         self.btn_open_dir.setCursor(Qt.PointingHandCursor)
         self.btn_open_dir.clicked.connect(self._open_dir)
         brow.addWidget(self.btn_open_file)
@@ -167,8 +168,8 @@ class FileeToastCard(QtWidgets.QWidget):
             "QPushButton {{ background: transparent; border: none; border-radius: 5px; padding: 0; }}"
             "QPushButton:hover {{ background-color: {0}; }}".format(surf_alt)
         )
-        self.btn_open_file.setText("Open" if self._lang == "en" else "Buka")
-        self.btn_open_dir.setText("Folder")
+        self.btn_open_file.setText("Open File" if self._lang == "en" else "Buka File")
+        self.btn_open_dir.setText("Open Folder" if self._lang == "en" else "Buka Folder")
         self.btn_open_file.setStyleSheet(
             "QPushButton {{ background-color: {acc}; color: {oa}; border: none; border-radius: 6px; "
             "padding: 3px 10px; font-weight: bold; font-size: 8pt; }}"
@@ -200,8 +201,8 @@ class FileeToastCard(QtWidgets.QWidget):
         short_msg = (message or "").strip()
         if len(short_msg) > 84:
             short_msg = short_msg[:81].rstrip() + "..."
-        self.lbl_title.setText(title or "Filee Classic")
-        self.lbl_msg.setText(short_msg)
+        self.lbl_title.setText(ui_text(title or "Filee Classic", self._lang))
+        self.lbl_msg.setText(ui_text(short_msg, self._lang))
         self.lbl_msg.setVisible(bool(short_msg))
         has_file = bool(self._target_file and os.path.isfile(self._target_file))
         has_dir = bool(self._target_dir and os.path.isdir(self._target_dir))
