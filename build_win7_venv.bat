@@ -62,7 +62,6 @@ if exist dist rmdir /s /q dist
     --hidden-import "cv2" ^
     --hidden-import "numpy" ^
     --hidden-import "qrcode" ^
-    --collect-all "imageio_ffmpeg" ^
     --collect-all "py7zr" ^
     --hidden-import "win32com.client" ^
     --hidden-import "pythoncom" ^

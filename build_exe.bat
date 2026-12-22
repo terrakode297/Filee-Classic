@@ -41,6 +41,9 @@ python -m PyInstaller ^
     --manifest "win7_compat.manifest" ^
     --add-data "assets;assets" ^
     --add-data "engines\7zip;engines\7zip" ^
+    --add-data "LICENSE;." ^
+    --add-data "LICENSES;LICENSES" ^
+    --add-data "THIRD_PARTY_NOTICES.md;." ^
     --hidden-import "PyQt5.QtSvg" ^
     --hidden-import "PyQt5.QtPrintSupport" ^
     --hidden-import "PyQt5.QtNetwork" ^
@@ -53,7 +56,6 @@ python -m PyInstaller ^
     --hidden-import "cv2" ^
     --hidden-import "numpy" ^
     --hidden-import "qrcode" ^
-    --collect-all "imageio_ffmpeg" ^
     --collect-all "py7zr" ^
     --hidden-import "win32com.client" ^
     --hidden-import "pythoncom" ^

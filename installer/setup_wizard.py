@@ -196,14 +196,18 @@ class LicensePage(QWizardPage):
         layout = QVBoxLayout()
         viewer = QTextEdit()
         viewer.setReadOnly(True)
-        readme = resource_path(os.path.join("payload", "README.md"))
-        if not os.path.exists(readme):
-            readme = resource_path("README.md")
-        if os.path.exists(readme):
-            with open(readme, "r", encoding="utf-8", errors="replace") as f:
-                viewer.setPlainText(f.read())
-        else:
-            viewer.setPlainText(f"{APP_NAME} v{APP_VERSION}\nOffline File Converter for Windows 7 SP1.")
+        sections = []
+        for rel_path, heading in (
+            ("LICENSE", "APPLICATION LICENSE"),
+            ("THIRD_PARTY_NOTICES.md", "THIRD-PARTY NOTICES"),
+        ):
+            path = resource_path(os.path.join("payload", rel_path))
+            if not os.path.exists(path):
+                path = resource_path(rel_path)
+            if os.path.exists(path):
+                with open(path, "r", encoding="utf-8", errors="replace") as f:
+                    sections.append(heading + "\n\n" + f.read())
+        viewer.setPlainText("\n\n".join(sections) or f"{APP_NAME} v{APP_VERSION}")
         layout.addWidget(viewer)
         self.setLayout(layout)
 

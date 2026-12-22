@@ -8,7 +8,7 @@
     <a href="https://github.com/Baihq297/Filee-Classic/releases/latest"><img src="https://img.shields.io/github/v/release/Baihq297/Filee-Classic?label=Rilis" alt="Rilis terbaru"></a>
     <img src="https://img.shields.io/badge/Windows-7%20SP1%20%7C%2010%20%7C%2011-2563eb" alt="Windows 7 SP1, Windows 10, dan Windows 11">
     <img src="https://img.shields.io/badge/Arsitektur-64--bit-64748b" alt="64 bit">
-    <a href="LICENSE"><img src="https://img.shields.io/badge/Lisensi-MIT-10b981" alt="Lisensi MIT"></a>
+    <a href="LICENSE"><img src="https://img.shields.io/badge/Lisensi-AGPL--3.0-blue" alt="Lisensi AGPL 3.0"></a>
   </p>
 
   <p>
@@ -25,7 +25,7 @@
 
 Filee Classic adalah aplikasi Windows untuk pekerjaan PDF, gambar, dokumen, media, dan arsip. File diproses secara lokal; aplikasi tidak mengunggahnya ke layanan web.
 
-> **Filee Classic adalah proyek turunan yang dikembangkan secara mandiri** dari source code terbuka [KnifeLemon/Filee](https://github.com/KnifeLemon/Filee). Ini bukan aplikasi yang sama atau rilis resmi dari proyek sumber. Atribusi dan lisensi MIT sumber tetap disertakan.
+> **Filee Classic adalah proyek turunan yang dikembangkan secara mandiri** dari source code terbuka [KnifeLemon/Filee](https://github.com/KnifeLemon/Filee). Ini bukan aplikasi yang sama atau rilis resmi dari proyek sumber. Atribusi dan teks MIT sumber tetap disertakan terpisah; lisensi aplikasi gabungan dijelaskan di bawah.
 
 ## Tampilan
 
@@ -73,7 +73,7 @@ Installer dapat dipakai untuk memperbarui instalasi yang ada tanpa uninstall. Pe
 
 ### Media dan alat lain
 
-- Konversi serta potong video/audio dengan FFmpeg.
+- Konversi serta potong video/audio memakai FFmpeg yang dipasang atau dipilih pengguna.
 - Buat dan ekstrak arsip; tersedia enkripsi, pemecahan volume, serta pemeriksaan integritas.
 - Menu Donut dua sisi, pintasan Explorer, CLI, berbagi QR lokal, dan pemeriksaan pembaruan.
 
@@ -108,4 +108,6 @@ python tests\run_all_tests.py
 
 ## Lisensi dan sumber
 
-Filee Classic dikembangkan sebagai proyek mandiri berbasis source terbuka [KnifeLemon/Filee](https://github.com/KnifeLemon/Filee). Lihat [LICENSE](LICENSE) untuk lisensi dan atribusi.
+Source dan build Filee Classic dalam revisi ini dilisensikan di bawah **AGPL-3.0-only** karena dependensi runtime GPL/AGPL yang dibundel. Atribusi dan teks MIT dari [KnifeLemon/Filee](https://github.com/KnifeLemon/Filee) dipertahankan di [LICENSES/FILEE-UPSTREAM-MIT.txt](LICENSES/FILEE-UPSTREAM-MIT.txt). Notice komponen, lisensi yang dibundel, dan catatan sumber ada di [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+
+Ketentuan AGPL pada revisi ini berlaku untuk rilis berikutnya. Aset rilis v1.0.2 yang sudah diterbitkan sebelumnya tidak diubah secara retroaktif oleh pembaruan ini.

@@ -784,13 +784,6 @@ def find_ffmpeg(cfg):
     for c in candidates:
         if c and os.path.isfile(c):
             return c
-    try:
-        import imageio_ffmpeg
-        bundled = imageio_ffmpeg.get_ffmpeg_exe()
-        if bundled and os.path.isfile(bundled):
-            return bundled
-    except Exception:
-        pass
     return ""
 
 

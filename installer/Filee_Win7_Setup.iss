@@ -22,6 +22,7 @@ OutputDir=..\dist
 OutputBaseFilename=Filee_Classic_Setup
 SetupIconFile=..\assets\filee.ico
 WizardStyle=modern
+LicenseFile=..\LICENSE
 WizardImageFile=..\assets\filee.png
 WizardSmallImageFile=..\assets\filee.png
 Compression=lzma2/ultra64
@@ -45,6 +46,9 @@ Name: "startup"; Description: "Run Filee in the background at Windows startup"; 
 Source: "..\dist\Filee_Win7\*"; DestDir: "{app}"; Excludes: "\filee_data\*,\portable.flag"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "..\assets\filee.ico"; DestDir: "{app}\assets"; Flags: ignoreversion
 Source: "..\assets\filee.png"; DestDir: "{app}\assets"; Flags: ignoreversion
+Source: "..\LICENSE"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\THIRD_PARTY_NOTICES.md"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\LICENSES\*"; DestDir: "{app}\LICENSES"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
 Name: "{group}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; IconFilename: "{app}\assets\filee.ico"
