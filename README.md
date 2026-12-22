@@ -34,6 +34,13 @@ Filee Classic adalah aplikasi Windows untuk pekerjaan PDF, gambar, dokumen, medi
   <p><em>Animasi pengenalan Filee Classic.</em></p>
 </div>
 
+### Demo fitur
+
+<div align="center">
+  <img src="docs/demo-menu-donut.gif" alt="Animasi menu Donut Filee Classic untuk kategori gambar, PDF, dan video" width="49%">
+  <img src="docs/demo-tools.gif" alt="Animasi Beranda, Folder Pantau, dan Mesin Konversi Filee Classic" width="49%">
+</div>
+
 <div align="center">
   <img src="docs/screenshots/filee-classic-about.png" alt="Tampilan Tentang Filee Classic dengan tombol periksa pembaruan" width="900">
   <p><em>Halaman Tentang menampilkan versi, target Windows, ringkasan fitur, dan pemeriksaan pembaruan.</em></p>
