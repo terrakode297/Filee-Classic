@@ -11,7 +11,7 @@ from urllib.request import Request, urlopen
 from PyQt5 import QtCore
 
 
-APP_VERSION = "1.0.3"
+APP_VERSION = "1.0.4"
 GITHUB_REPOSITORY = "Baihq297/Filee-Classic"
 SETUP_ASSET_NAMES = ("Filee_Classic_Setup.exe", "Filee_Win7_Setup.exe")
 

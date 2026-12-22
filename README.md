@@ -46,12 +46,19 @@ Filee Classic adalah aplikasi Windows untuk pekerjaan PDF, gambar, dokumen, medi
   <p><em>Halaman Tentang menampilkan versi, target Windows, ringkasan fitur, dan pemeriksaan pembaruan.</em></p>
 </div>
 
+### Progres proses
+
+<div align="center">
+  <img src="docs/screenshots/progress-working.png" alt="Jendela proses menampilkan progres konversi sebesar 63 persen dan tombol batal" width="49%">
+  <img src="docs/screenshots/progress-success.png" alt="Hasil proses berhasil dengan tombol buka folder dan tutup" width="49%">
+</div>
+
 ## Unduh
 
 | Paket | Untuk | Unduhan |
 | --- | --- | --- |
 | **Installer** | Instalasi Windows biasa dan pembaruan versi | [Filee_Classic_Setup.exe](https://github.com/Baihq297/Filee-Classic/releases/latest/download/Filee_Classic_Setup.exe) |
-| **Portable** | Jalankan dari folder atau USB tanpa instalasi | [Filee_Win7_Portable_v1.0.3.zip](https://github.com/Baihq297/Filee-Classic/releases/latest/download/Filee_Win7_Portable_v1.0.3.zip) |
+| **Portable** | Jalankan dari folder atau USB tanpa instalasi | [Filee_Win7_Portable_v1.0.4.zip](https://github.com/Baihq297/Filee-Classic/releases/latest/download/Filee_Win7_Portable_v1.0.4.zip) |
 | **Checksum** | Verifikasi file unduhan | [SHA256SUMS.txt](https://github.com/Baihq297/Filee-Classic/releases/latest/download/SHA256SUMS.txt) |
 
 Installer dapat dipakai untuk memperbarui instalasi yang ada tanpa uninstall. Pengaturan pengguna tetap tersimpan.
@@ -66,6 +73,7 @@ Installer dapat dipakai untuk memperbarui instalasi yang ada tanpa uninstall. Pe
 - Edit gambar: crop, resize, putar, balik, warna, blur, pixelate, anotasi, dan watermark.
 - Kompres gambar dengan prioritas kualitas atau ukuran, serta pratinjau batch dan pemeriksaan benturan nama.
 - Pemrosesan batch, antrean, riwayat, dan folder pantau dengan perlindungan agar hasil tidak diproses berulang.
+- Progres langsung, pembatalan proses, status berhasil/gagal, dan tombol buka folder hasil.
 
 ### PDF dan dokumen
 

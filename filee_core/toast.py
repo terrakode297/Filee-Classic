@@ -316,3 +316,146 @@ class FileeToastCard(QtWidgets.QWidget):
             except Exception:
                 pass
         self.dismiss_now()
+
+
+class JobProgressDialog(QtWidgets.QDialog):
+    """Persistent progress and completion view for jobs started by the user."""
+
+    def __init__(self, palette, language="id", cancel_callback=None, parent=None):
+        super(JobProgressDialog, self).__init__(parent)
+        self.palette = dict(palette or {})
+        self.language = "en" if str(language).lower() == "en" else "id"
+        self.cancel_callback = cancel_callback
+        self._out_dir = ""
+        self._cancel_requested = False
+        en = self.language == "en"
+
+        self.setWindowTitle("Filee Classic")
+        self.setWindowFlags(Qt.Window | Qt.WindowStaysOnTopHint)
+        self.setWindowModality(Qt.NonModal)
+        self.setMinimumWidth(430)
+        self.resize(470, 188)
+
+        surface = self.palette.get("surface", "#262624")
+        alt = self.palette.get("surfaceAlt", "#31312E")
+        border = self.palette.get("border", "#454542")
+        text = self.palette.get("text", "#F1EFE8")
+        muted = self.palette.get("textSecondary", "#AEACA4")
+        accent = self.palette.get("accent", "#7F77DD")
+        on_accent = self.palette.get("onAccent", "#FFFFFF")
+        self.setStyleSheet(
+            "QDialog {{ background: {surface}; color: {text}; }}"
+            "QLabel {{ background: transparent; color: {text}; }}"
+            "QProgressBar {{ min-height: 18px; border: 1px solid {border}; border-radius: 8px;"
+            " background: {alt}; color: {text}; text-align: center; }}"
+            "QProgressBar::chunk {{ background: {accent}; border-radius: 7px; }}"
+            "QPushButton {{ background: {alt}; color: {text}; border: 1px solid {border};"
+            " border-radius: 6px; padding: 6px 12px; }}"
+            "QPushButton:hover {{ border-color: {accent}; }}"
+            "QPushButton#PrimaryButton {{ background: {accent}; color: {on_accent}; border: none; }}"
+            "QPushButton#PrimaryButton:hover {{ background: {accent}; }}".format(
+                surface=surface, text=text, border=border, alt=alt, accent=accent,
+                on_accent=on_accent,
+            )
+        )
+
+        layout = QtWidgets.QVBoxLayout(self)
+        layout.setContentsMargins(20, 16, 20, 16)
+        layout.setSpacing(10)
+        self.title_label = QtWidgets.QLabel("Memproses" if not en else "Processing")
+        self.title_label.setFont(QtGui.QFont("Segoe UI", 12, QtGui.QFont.Bold))
+        layout.addWidget(self.title_label)
+
+        self.detail_label = QtWidgets.QLabel("")
+        self.detail_label.setWordWrap(True)
+        self.detail_label.setStyleSheet("color: {0};".format(muted))
+        layout.addWidget(self.detail_label)
+
+        self.progress_bar = QtWidgets.QProgressBar()
+        self.progress_bar.setRange(0, 100)
+        self.progress_bar.setValue(0)
+        self.progress_bar.setAccessibleName("Progres file" if not en else "File progress")
+        layout.addWidget(self.progress_bar)
+
+        buttons = QtWidgets.QHBoxLayout()
+        buttons.addStretch(1)
+        self.cancel_button = QtWidgets.QPushButton("Batal" if not en else "Cancel")
+        self.cancel_button.clicked.connect(self._request_cancel)
+        buttons.addWidget(self.cancel_button)
+        self.open_folder_button = QtWidgets.QPushButton("Buka Folder" if not en else "Open Folder")
+        self.open_folder_button.setObjectName("PrimaryButton")
+        self.open_folder_button.clicked.connect(self._open_folder)
+        self.open_folder_button.hide()
+        buttons.addWidget(self.open_folder_button)
+        self.close_button = QtWidgets.QPushButton("Tutup" if not en else "Close")
+        self.close_button.clicked.connect(self.close)
+        self.close_button.hide()
+        buttons.addWidget(self.close_button)
+        layout.addLayout(buttons)
+
+    def begin(self, file_count=1, first_name="", language=None):
+        if language is not None:
+            self.language = "en" if str(language).lower() == "en" else "id"
+        en = self.language == "en"
+        count = max(1, int(file_count or 1))
+        self._out_dir = ""
+        self._cancel_requested = False
+        self.title_label.setText("Memproses" if not en else "Processing")
+        if en:
+            detail = "Processing {0} file(s)...".format(count)
+            if first_name:
+                detail += "\n" + os.path.basename(str(first_name))
+        else:
+            detail = "Memproses {0} file...".format(count)
+            if first_name:
+                detail += "\n" + os.path.basename(str(first_name))
+        self.detail_label.setText(detail)
+        self.progress_bar.setFormat("%p%")
+        self.progress_bar.setValue(0)
+        self.cancel_button.setText("Cancel" if en else "Batal")
+        self.cancel_button.setEnabled(True)
+        self.cancel_button.show()
+        self.open_folder_button.hide()
+        self.close_button.hide()
+        self.show()
+        self.raise_()
+
+    def update_progress(self, percent, message=""):
+        self.progress_bar.setValue(max(0, min(100, int(percent))))
+        if message:
+            self.detail_label.setText(str(message))
+
+    def _request_cancel(self):
+        if self._cancel_requested:
+            return
+        self._cancel_requested = True
+        self.cancel_button.setEnabled(False)
+        self.cancel_button.setText("Membatalkan..." if self.language == "id" else "Cancelling...")
+        if callable(self.cancel_callback):
+            self.cancel_callback()
+
+    def finish(self, success, heading, summary, out_dir="", cancelled=False):
+        self.title_label.setText(str(heading or ("Selesai" if success else "Gagal")))
+        self.detail_label.setText(str(summary or ""))
+        if success:
+            self.progress_bar.setValue(100)
+        elif cancelled:
+            self.progress_bar.setFormat("Dibatalkan" if self.language == "id" else "Cancelled")
+        else:
+            self.progress_bar.setFormat("Gagal" if self.language == "id" else "Failed")
+        self.cancel_button.hide()
+        self._out_dir = str(out_dir or "")
+        self.open_folder_button.setVisible(bool(self._out_dir and os.path.isdir(self._out_dir)))
+        self.close_button.show()
+        if self.isVisible():
+            self.raise_()
+
+    def _open_folder(self):
+        if self._out_dir and os.path.isdir(self._out_dir):
+            try:
+                if IS_WINDOWS:
+                    os.startfile(self._out_dir)
+                else:
+                    QtGui.QDesktopServices.openUrl(QtCore.QUrl.fromLocalFile(self._out_dir))
+            except Exception:
+                pass

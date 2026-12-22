@@ -100,7 +100,7 @@ from filee_core.win7_compat import (
     get_storage_status,
 )
 from filee_core.donut_menu import DonutMenuWidget, FloatingBadgeWidget
-from filee_core.toast import FileeToastCard
+from filee_core.toast import FileeToastCard, JobProgressDialog
 from filee_core.converters import ConversionWorker, inspect_archive_status, image_compression_extension
 from filee_core.logging_utils import init_logging, get_logger
 from filee_core.main_window import MainDashboardWindow, build_app_stylesheet
@@ -422,6 +422,7 @@ class FileeApplicationController(QtCore.QObject):
 
         self.toast = FileeToastCard(self.palette)
         self.toast.update_config(self.palette, self.cfg)
+        self._job_progress_dialog = None
 
         self.dashboard = None
         self.worker = None
@@ -902,6 +903,7 @@ class FileeApplicationController(QtCore.QObject):
 
     def _start_conversion(self, files, action_id, extra=None):
         en = str(self.cfg.get("language", "id")) == "en"
+        is_watch_job = bool(isinstance(extra, dict) and extra.get("watch_rule"))
         q = self.__dict__.get("_job_queue")
         if q is None:
             q = []
@@ -924,6 +926,18 @@ class FileeApplicationController(QtCore.QObject):
         if not self.badge.isVisible():
             self.badge.show()
         self.badge.set_progress(True, 5)
+        if not is_watch_job:
+            if self._job_progress_dialog is None:
+                self._job_progress_dialog = JobProgressDialog(
+                    self.palette,
+                    self.cfg.get("language", "id"),
+                    cancel_callback=self._cancel_active_job,
+                )
+            self._job_progress_dialog.begin(
+                len(files),
+                os.path.basename(files[0]) if files else "",
+                language=self.cfg.get("language", "id"),
+            )
         self._watch_active_inputs = list(files) if (isinstance(extra, dict) and extra.get("watch_rule")) else []
         # Strip password from callback extra dict to minimize secret reference lifetime
         cb_extra = {k: v for k, v in (extra or {}).items() if k != "password"} if isinstance(extra, dict) else {}
@@ -932,6 +946,8 @@ class FileeApplicationController(QtCore.QObject):
             logger.info("Starting job (action=%s, files=%d)", action_id, len(files))
         self.worker = ConversionWorker(files, action_id, self.cfg, extra_params=extra)
         self.worker.progress_changed.connect(lambda pct, _msg: self.badge.set_progress(True, pct))
+        if not is_watch_job and self._job_progress_dialog is not None:
+            self.worker.progress_changed.connect(self._job_progress_dialog.update_progress)
         self.worker.finished_batch.connect(lambda ok, msg, odir, created: self._on_conversion_finished(action_id, ok, msg, odir, created, cb_extra))
         if self._act_cancel_job is not None:
             self._act_cancel_job.setEnabled(True)
@@ -1028,6 +1044,16 @@ class FileeApplicationController(QtCore.QObject):
             target_file=first_f,
             target_dir=out_dir if created else "",
         )
+        if not (isinstance(extra, dict) and extra.get("watch_rule")):
+            progress_dialog = self.__dict__.get("_job_progress_dialog")
+            if progress_dialog is not None:
+                progress_dialog.finish(
+                    bool(success and not failed_inputs),
+                    title_t,
+                    short_m,
+                    out_dir if created else "",
+                    cancelled=cancelled,
+                )
 
         # Honest post-compression report dialog (Target vs Actual + optional harder pass)
         comp_reports = report.get("compression") if success else None

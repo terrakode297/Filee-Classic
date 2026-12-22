@@ -1,8 +1,8 @@
-; Inno Setup Script for Filee Classic v1.0.3
+; Inno Setup Script for Filee Classic v1.0.4
 ; Windows 7 SP1 64-bit (x64) & Modern Windows Installer
 
 #define MyAppName "Filee Classic"
-#define MyAppVersion "1.0.3"
+#define MyAppVersion "1.0.4"
 #define MyAppPublisher "Filee Classic"
 #define MyAppExeName "Filee_Win7.exe"
 

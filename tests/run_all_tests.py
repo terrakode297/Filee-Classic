@@ -15,6 +15,7 @@ SUITES = [
     "tests/test_image_workflows.py",
     "tests/test_theme_readability.py",
     "tests/test_update_checker.py",
+    "tests/test_job_progress_dialog.py",
 ]
 
 
