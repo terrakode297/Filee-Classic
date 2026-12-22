@@ -1,6 +1,6 @@
 # Filee Classic v1.0.2 — Windows 7 SP1 (64-bit) & Modern Windows
 
-Konverter file offline bergaya **Donut Menu** yang ringan dan cepat untuk **Windows 7 SP1 64-bit (x64)** serta Windows modern (Windows 10/11), terinspirasi dari proyek sumber terbuka [KnifeLemon/Filee](https://github.com/KnifeLemon/Filee).
+Filee Classic adalah aplikasi terpisah yang dikembangkan dari source code proyek sumber terbuka [KnifeLemon/Filee](https://github.com/KnifeLemon/Filee). Ini bukan aplikasi yang sama atau rilis resmi dari proyek asal. Antarmuka, fitur, alur kerja, installer, dan target kompatibilitasnya dikembangkan berbeda untuk **Windows 7 SP1 64-bit (x64)** serta Windows 10/11. Atribusi dan lisensi MIT sumber asal tetap disertakan.
 
 ## Pembaruan
 Menu **Tentang → Periksa Pembaruan** membaca rilis stabil dari `Baihq297/Filee-Classic`. Lampirkan installer bernama `Filee_Classic_Setup.exe` pada GitHub Release; pengguna dapat menjalankannya untuk memperbarui instalasi tanpa uninstall.
