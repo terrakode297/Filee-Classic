@@ -32,6 +32,19 @@ a = Analysis(
     cipher=block_cipher,
     noarchive=False,
 )
+# Do not ship Microsoft Visual C++/Universal CRT redistributable DLLs in the
+# application-local folder. Users must install the compatible Microsoft
+# runtime using Microsoft's installer and terms.
+_microsoft_runtime_names = {
+    'ucrtbase.dll',
+    'vcruntime140.dll',
+    'vcruntime140_1.dll',
+}
+a.binaries = [
+    item for item in a.binaries
+    if item[0].replace('\\', '/').rsplit('/', 1)[-1].lower() not in _microsoft_runtime_names
+    and not item[0].replace('\\', '/').rsplit('/', 1)[-1].lower().startswith('api-ms-win-crt-')
+]
 pyz = PYZ(a.pure, a.zipped_data, cipher=block_cipher)
 
 exe = EXE(

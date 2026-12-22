@@ -51,10 +51,12 @@ Filee Classic adalah aplikasi Windows untuk pekerjaan PDF, gambar, dokumen, medi
 | Paket | Untuk | Unduhan |
 | --- | --- | --- |
 | **Installer** | Instalasi Windows biasa dan pembaruan versi | [Filee_Classic_Setup.exe](https://github.com/Baihq297/Filee-Classic/releases/latest/download/Filee_Classic_Setup.exe) |
-| **Portable** | Jalankan dari folder atau USB tanpa instalasi | [Filee_Win7_Portable_v1.0.2.zip](https://github.com/Baihq297/Filee-Classic/releases/latest/download/Filee_Win7_Portable_v1.0.2.zip) |
+| **Portable** | Jalankan dari folder atau USB tanpa instalasi | [Filee_Win7_Portable_v1.0.3.zip](https://github.com/Baihq297/Filee-Classic/releases/latest/download/Filee_Win7_Portable_v1.0.3.zip) |
 | **Checksum** | Verifikasi file unduhan | [SHA256SUMS.txt](https://github.com/Baihq297/Filee-Classic/releases/latest/download/SHA256SUMS.txt) |
 
 Installer dapat dipakai untuk memperbarui instalasi yang ada tanpa uninstall. Pengaturan pengguna tetap tersimpan.
+
+> **Prasyarat Windows:** Paket ini tidak menyertakan DLL runtime Microsoft. Pasang Visual C++ Redistributable x64 yang cocok dari [Microsoft](https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist) sebelum menjalankan aplikasi. Windows 7 SP1 mungkin juga memerlukan pembaruan Universal CRT dari Microsoft Update Catalog.
 
 ## Fitur
 

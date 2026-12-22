@@ -14,7 +14,7 @@ from filee_core.update_checker import APP_VERSION, GITHUB_REPOSITORY, compare_ve
 
 class UpdateCheckerTests(unittest.TestCase):
     def test_release_channel_is_pinned_to_the_requested_project(self):
-        self.assertEqual(APP_VERSION, "1.0.2")
+        self.assertEqual(APP_VERSION, "1.0.3")
         self.assertEqual(GITHUB_REPOSITORY, "Baihq297/Filee-Classic")
 
     def test_version_comparison(self):

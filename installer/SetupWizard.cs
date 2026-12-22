@@ -15,8 +15,8 @@ using Microsoft.Win32;
 [assembly: AssemblyDescription("Installer resmi Filee Classic — Offline File Converter & Donut Menu")]
 [assembly: AssemblyCompany("Filee Classic")]
 [assembly: AssemblyProduct("Filee Classic")]
-[assembly: AssemblyVersion("1.0.2.0")]
-[assembly: AssemblyFileVersion("1.0.2.0")]
+[assembly: AssemblyVersion("1.0.3.0")]
+[assembly: AssemblyFileVersion("1.0.3.0")]
 
 namespace FileeSetup
 {
@@ -38,7 +38,7 @@ namespace FileeSetup
     {
         public const string AppName = "Filee Classic";
         public const string ShortName = "Filee Classic";
-        public const string AppVersion = "1.0.2";
+        public const string AppVersion = "1.0.3";
         public const string AppPublisher = "Filee Classic";
         public const string ExeName = "Filee_Win7.exe";
         public const string RunRegPath = @"Software\Microsoft\Windows\CurrentVersion\Run";

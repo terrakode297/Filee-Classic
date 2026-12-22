@@ -38,7 +38,7 @@ The OpenCV wheel does bundle `opencv_videoio_ffmpeg460_64.dll`. OpenCV declares 
 
 The previous `imageio-ffmpeg` package, which contained a GPL-enabled executable with undocumented corresponding-source packaging, is not in the lockfile or current build.
 
-The bundle also contains Microsoft Visual C++ runtime DLLs required by native Python extensions. Those files remain Microsoft components and are subject to the applicable Microsoft Visual Studio redistribution terms; see [Microsoft's redistribution guidance](https://learn.microsoft.com/en-us/cpp/windows/redistributing-visual-cpp-files).
+The v1.0.3 application payload excludes Microsoft Visual C++ and Universal CRT runtime DLLs. A compatible runtime must be installed separately from [Microsoft's official downloads](https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist). Windows 7 SP1 may also require the Universal CRT update. The application will not start if required system runtime files are missing. See [Microsoft's redistribution guidance](https://learn.microsoft.com/en-us/cpp/windows/redistributing-visual-cpp-files).
 
 ## Corresponding source
 
