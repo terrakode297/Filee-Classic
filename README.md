@@ -92,7 +92,7 @@ Pemeriksaan versi baru tersedia di **Tentang → Periksa Pembaruan**. Pembaruan 
 - **Target:** Windows 7 SP1 64-bit, Windows 10 64-bit, dan Windows 11 64-bit.
 - **Build:** Python 3.8.10 64-bit dan PyQt5 dengan paket Qt untuk kompatibilitas Windows 7.
 - Paket yang tersedia saat ini menargetkan sistem 64-bit.
-- Build dan smoke test dilakukan di lingkungan pengembangan Windows. Pengujian langsung pada perangkat Windows 7 fisik/VM belum dilakukan.
+- Pengguna melaporkan uji manual berhasil pada Windows 7 SP1. Versi runtime dan konfigurasi mesin uji tidak tercatat dalam audit ini.
 
 ## Bangun dari source
 

@@ -31,5 +31,6 @@
 - PyInstaller build from the pinned Python 3.8.10 x64 environment: passed.
 - The executable smoke launch encountered an already-running Filee instance and was forwarded to it, then exited with code 0. This does not count as an independent visual GUI startup test.
 - Direct Windows 7 SP1 testing and installer compilation were not performed in this audit.
+- After release, the user reported a successful manual test on Windows 7 SP1. This is user-reported and was not independently repeated in this audit environment.
 
 This audit records repository and build findings; it is not a legal opinion and cannot guarantee that no future or third-party claim will arise. Re-audit whenever a dependency, bundled binary, asset, license, or release process changes.
