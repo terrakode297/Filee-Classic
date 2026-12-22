@@ -30,6 +30,11 @@ Filee Classic adalah aplikasi Windows untuk pekerjaan PDF, gambar, dokumen, medi
 ## Tampilan
 
 <div align="center">
+  <img src="docs/demo-filee-classic.gif" alt="Animasi pengenalan Filee Classic dan tampilan pemeriksaan pembaruan" width="900">
+  <p><em>Animasi pengenalan Filee Classic.</em></p>
+</div>
+
+<div align="center">
   <img src="docs/screenshots/filee-classic-about.png" alt="Tampilan Tentang Filee Classic dengan tombol periksa pembaruan" width="900">
   <p><em>Halaman Tentang menampilkan versi, target Windows, ringkasan fitur, dan pemeriksaan pembaruan.</em></p>
 </div>
