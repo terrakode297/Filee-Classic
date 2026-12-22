@@ -2,9 +2,9 @@
 
 import re
 import shutil
-import sys
 import sysconfig
 from pathlib import Path
+from importlib import metadata
 
 
 def main():
@@ -19,20 +19,17 @@ def main():
             old_file.unlink()
 
     copied = 0
-    for dist_info in sorted(site_packages.glob("*.dist-info")):
-        dist_name = re.sub(r"[-_.]+", "-", dist_info.name[:-10])
-        candidates = []
-        for path in dist_info.rglob("*"):
-            if not path.is_file():
+    for dist in sorted(metadata.distributions(path=[str(site_packages)]), key=lambda d: (d.metadata.get("Name", "").lower(), d.version)):
+        dist_name = re.sub(r"[^A-Za-z0-9.-]+", "-", dist.metadata.get("Name", "unknown"))
+        version = re.sub(r"[^A-Za-z0-9.-]+", "-", dist.version)
+        for rel in sorted(dist.files or (), key=str):
+            if not re.search(r"license|licence|copying|notice", Path(str(rel)).name, re.IGNORECASE):
                 continue
-            filename = path.name.lower()
-            if re.search(r"license|licence|copying|notice", filename):
-                candidates.append(path)
-
-        for source in sorted(candidates):
-            rel = source.relative_to(dist_info)
-            suffix = "--".join(rel.parts)
-            target = destination / (dist_name + "--" + suffix)
+            source = Path(dist.locate_file(rel))
+            if not source.is_file():
+                continue
+            suffix = re.sub(r"[^A-Za-z0-9.-]+", "--", str(rel).replace("/", "--").replace("\\", "--"))
+            target = destination / (dist_name + "-" + version + "--" + suffix)
             shutil.copyfile(str(source), str(target))
             copied += 1
 
