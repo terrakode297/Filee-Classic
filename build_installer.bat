@@ -6,6 +6,18 @@ if not exist "dist\Filee_Win7\Filee_Win7.exe" (
     echo [ERROR] dist\Filee_Win7\Filee_Win7.exe not found! Run build_exe.bat first.
     exit /b 1
 )
+if not exist "dist\Filee_Win7\LICENSE" (
+    echo [ERROR] Application license is missing from the build payload.
+    exit /b 1
+)
+if not exist "dist\Filee_Win7\THIRD_PARTY_NOTICES.md" (
+    echo [ERROR] Third-party notices are missing from the build payload.
+    exit /b 1
+)
+if not exist "dist\Filee_Win7\LICENSES\python" (
+    echo [ERROR] Python package license notices are missing from the build payload.
+    exit /b 1
+)
 
 set "ISCC_PATH=C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
 if exist "%ISCC_PATH%" (

@@ -11,7 +11,7 @@ The following components are part of the pinned Windows build. Their license tex
 | PyQt5-sip | 12.11.1 | Riverbank SIP license; see `LICENSES/PYQT5-SIP-LICENSE.txt` and the copied package notices. |
 | PyMuPDF / MuPDF | 1.22.5 | AGPL-3.0; see `LICENSES/PYMUPDF-COPYING.txt`. [Source package](https://pypi.org/project/PyMuPDF/1.22.5/); Artifex also offers a commercial license. |
 | pdf2docx | 0.5.8 | GPL-3.0; see `LICENSES/PDF2DOCX-LICENSE.txt`. [Source package](https://pypi.org/project/pdf2docx/0.5.8/). This is the older pinned release, not a later release with different metadata. |
-| 7-Zip Extra | 26.06 x64 | LGPL with BSD notices and an unRAR restriction; see `LICENSES/7ZIP-EXTRA-LICENSE.txt` and `engines/7zip/License.txt`. |
+| 7-Zip Extra | 26.06 x64 | LGPL with BSD notices and an unRAR restriction; see `LICENSES/7ZIP-EXTRA-LICENSE.txt` and `engines/7zip/License.txt`. Exact source archives are linked on [7-Zip's download page](https://www.7-zip.org/download.html). |
 | py7zr and codec modules | pinned in `requirements.txt` | LGPL and other package terms; see `LICENSES/PY7ZR-LICENSE.txt` and `LICENSES/python/`. |
 | PyInstaller | 5.13.2 | GPL-2.0-or-later with its bootloader exception; see `LICENSES/PYINSTALLER-COPYING.txt`. |
 | Python runtime | 3.8.10 x64 | PSF License; see `LICENSES/PYTHON-3.8.10-LICENSE.txt`. |
@@ -25,20 +25,24 @@ Other direct Python dependencies are:
 | psd-tools | 1.9.28 | MIT |
 | pywin32 | 306 | PSF |
 | python-docx | 1.1.2 | MIT |
-| OpenCV | 4.6.0.66 | MIT; bundled third-party notices are copied from the wheel. |
+| OpenCV headless | 4.6.0.66 | MIT; required by pdf2docx. Its bundled third-party notices are copied from the wheel. The Windows wheel also contains an FFmpeg video I/O DLL under LGPL-2.1. |
 | NumPy | 1.24.4 | BSD-3-Clause |
 | qrcode | 7.4.2 | BSD |
 | pyzstd | 0.15.10 | BSD-3-Clause |
 
-The corresponding license and copyright files for these and the resolved Python dependencies are copied under `LICENSES/python/`. Their pinned versions are recorded in `requirements.txt`.
+The corresponding license and copyright files for the resolved Python build environment are copied under `LICENSES/python/`. The release environment is locked in `requirements-win7.lock.txt`; direct application dependencies are listed in `requirements.txt`.
 
-LibreOffice, Microsoft Office/WPS, WinRAR, and an external FFmpeg installation are not bundled by this build. They are discovered or selected from the user's system and remain under their own licenses.
+LibreOffice, Microsoft Office/WPS, WinRAR, and the standalone FFmpeg executable used by Filee's media tools are not bundled by this build. They are discovered or selected from the user's system and remain under their own licenses.
 
-FFmpeg is not bundled by the current build because the previous imageio-ffmpeg package contained a GPL-enabled executable whose exact corresponding-source packaging was not documented by this project. Video/audio tools use an FFmpeg executable supplied by the user, installed separately, or selected in Filee settings; that external executable has its own license terms.
+The OpenCV wheel does bundle `opencv_videoio_ffmpeg460_64.dll`. OpenCV declares its bundled FFmpeg as LGPL-2.1. The DLL is pinned by OpenCV 4.6.0 at [opencv_3rdparty commit 65ec04d](https://github.com/opencv/opencv_3rdparty/tree/65ec04d4573dcdfa4531f0b9e67f35d8ffff873e/ffmpeg); the recorded FFmpeg library versions are libavcodec 58.134.100, libavformat 58.76.100, libavutil 56.70.100, and libswscale 5.9.100. The corresponding FFmpeg 4.4.2 source is available from [FFmpeg releases](https://ffmpeg.org/releases/ffmpeg-4.4.2.tar.xz), and the OpenCV adapter/build configuration is in [OpenCV 4.6.0's FFmpeg integration](https://github.com/opencv/opencv/blob/4.6.0/3rdparty/ffmpeg/ffmpeg.cmake). The LGPL text and OpenCV wheel's third-party notices are included under `LICENSES/python/`.
+
+The previous `imageio-ffmpeg` package, which contained a GPL-enabled executable with undocumented corresponding-source packaging, is not in the lockfile or current build.
+
+The bundle also contains Microsoft Visual C++ runtime DLLs required by native Python extensions. Those files remain Microsoft components and are subject to the applicable Microsoft Visual Studio redistribution terms; see [Microsoft's redistribution guidance](https://learn.microsoft.com/en-us/cpp/windows/redistributing-visual-cpp-files).
 
 ## Corresponding source
 
-The source for Filee Classic and its build scripts is published in this repository. For a binary release, use the matching source tag and the exact dependency pins in `requirements.txt`. Source for 7-Zip is available from [7-zip.org](https://www.7-zip.org/); Qt 5.15.2, PyMuPDF, PyQt, pdf2docx, and Python package sources are available from their upstream links and package indexes. The `LICENSES/python/` directory carries notices copied from the pinned build environment.
+Before distributing any new binary, publish its matching Filee Classic source and build scripts, and keep the source revision, dependency lock, and binary release aligned. Source for 7-Zip is available from [7-zip.org](https://www.7-zip.org/); Qt 5.15.2, PyMuPDF, PyQt, pdf2docx, and Python package sources are available from their upstream links and package indexes. The `LICENSES/python/` directory carries notices copied from the pinned build environment.
 
 ## Release note
 

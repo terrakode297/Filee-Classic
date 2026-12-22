@@ -13,20 +13,33 @@ if not exist "%PY38%" (
     echo [ERROR] Python 3.8.10 x64 tidak ditemukan!
     exit /b 1
 )
-
-echo [1/5] Membuat / memeriksa venv bersih (.venv_win7) dengan Python 3.8...
-if not exist ".venv_win7\Scripts\python.exe" (
-    "%PY38%" -m venv .venv_win7
-    if errorlevel 1 exit /b 1
+"%PY38%" -c "import struct, sys; assert sys.version_info[:3] == (3, 8, 10) and struct.calcsize('P') == 8"
+if errorlevel 1 (
+    echo [ERROR] Build harus memakai Python 3.8.10 64-bit.
+    exit /b 1
 )
+
+echo [1/5] Membuat ulang venv bersih (.venv_win7) dengan Python 3.8...
+if exist ".venv_win7\Scripts\python.exe" rmdir /s /q .venv_win7
+"%PY38%" -m venv .venv_win7
+if errorlevel 1 exit /b 1
 
 echo [2/5] Memasang versi dependensi yang dipin khusus Windows 7 SP1 (requirements.txt)...
 ".venv_win7\Scripts\python.exe" -m pip install --upgrade "pip<24.1"
-".venv_win7\Scripts\python.exe" -m pip install -r requirements.txt
+".venv_win7\Scripts\python.exe" -m pip install -r requirements-win7.lock.txt
 if errorlevel 1 (
     echo [ERROR] Gagal memasang pin requirements.txt di .venv_win7!
     exit /b 1
 )
+".venv_win7\Scripts\python.exe" -m pip check
+if errorlevel 1 exit /b 1
+".venv_win7\Scripts\python.exe" -c "import cv2; assert cv2.__version__ == '4.6.0', cv2.__version__"
+if errorlevel 1 (
+    echo [ERROR] OpenCV is not the pinned Windows 7-compatible version 4.6.0.66!
+    exit /b 1
+)
+".venv_win7\Scripts\python.exe" tools\collect_python_licenses.py
+if errorlevel 1 exit /b 1
 
 echo [3/5] Menjalankan seluruh suite uji regresi di .venv_win7...
 set "QT_QPA_PLATFORM=offscreen"
@@ -50,6 +63,9 @@ if exist dist rmdir /s /q dist
     --manifest "win7_compat.manifest" ^
     --add-data "assets;assets" ^
     --add-data "engines\7zip;engines\7zip" ^
+    --add-data "LICENSE;." ^
+    --add-data "LICENSES;LICENSES" ^
+    --add-data "THIRD_PARTY_NOTICES.md;." ^
     --hidden-import "PyQt5.QtSvg" ^
     --hidden-import "PyQt5.QtPrintSupport" ^
     --hidden-import "PyQt5.QtNetwork" ^

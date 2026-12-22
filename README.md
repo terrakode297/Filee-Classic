@@ -100,7 +100,7 @@ Siapkan Python 3.8.10 64-bit, lalu jalankan:
 build_win7_venv.bat
 ```
 
-Skrip menyiapkan lingkungan, menjalankan suite tes, membangun paket aplikasi, dan menghasilkan checksum. Untuk menjalankan tes saja:
+Skrip membuat lingkungan virtual baru dari `requirements-win7.lock.txt`, menyalin notice lisensi dari paket yang terpasang, menjalankan suite tes, membangun paket, dan menghasilkan checksum. Jangan mengubah pin lock tanpa audit dan uji Windows yang sesuai. Untuk menjalankan tes saja:
 
 ```bat
 python tests\run_all_tests.py

@@ -1,78 +1,49 @@
 @echo off
 setlocal
-title Build Filee Classic v1.0.2 - Windows 7 SP1 64-bit (.exe)
+title Build Filee Classic - Windows 7 SP1 64-bit (.exe)
 echo ============================================================================
-echo  Memulai Build Filee Classic v1.0.2 (Python 3.8.10 64-bit + PyQt5 5.15.9)
+echo  Memulai Build Filee Classic (Python 3.8.10 64-bit + PyQt5 5.15.9)
 echo  Mode: Filee Classic UI + Full iLovePDF + Lossless + Win7 SP1 Safe
 echo ============================================================================
 
-python --version
+if not exist ".venv_win7\Scripts\python.exe" (
+    echo [ERROR] Jalankan build_win7_venv.bat untuk membuat lingkungan build terkunci.
+    pause
+    exit /b 1
+)
+set "PYTHON=.venv_win7\Scripts\python.exe"
+"%PYTHON%" -c "import struct, sys; assert sys.version_info[:3] == (3, 8, 10) and struct.calcsize('P') == 8"
 if errorlevel 1 (
-    echo [ERROR] Python 3.8.10 tidak ditemukan di PATH!
+    echo [ERROR] Build harus memakai Python 3.8.10 64-bit.
     pause
     exit /b 1
 )
 
 echo.
 echo [1/3] Memastikan dependency khusus Windows 7 terpasang...
-python -m pip install -r requirements.txt
+"%PYTHON%" -m pip check
 if errorlevel 1 (
-    echo [ERROR] Gagal menginstal requirements.txt.
+    echo [ERROR] Dependency build tidak konsisten dengan requirements-win7.lock.txt.
     pause
     exit /b 1
 )
+"%PYTHON%" -c "import cv2; assert cv2.__version__ == '4.6.0', cv2.__version__"
+if errorlevel 1 (
+    echo [ERROR] OpenCV bukan versi pin Windows 7 4.6.0.66.
+    pause
+    exit /b 1
+)
+"%PYTHON%" tools\collect_python_licenses.py
+if errorlevel 1 exit /b 1
 
 echo.
 echo [2/3] Membersihkan folder build sebelumnya...
 if exist build rmdir /s /q build
 if exist dist rmdir /s /q dist
-if exist Filee_Win7.spec del /f /q Filee_Win7.spec
 
 echo.
 echo [3/3] Mengompilasi menjadi folder aplikasi Filee_Win7 (--onedir)...
-python -m PyInstaller ^
-    --noconfirm ^
-    --onedir ^
-    --windowed ^
-    --clean ^
-    --name "Filee_Win7" ^
-    --icon "assets\filee.ico" ^
-    --version-file "version_info.txt" ^
-    --manifest "win7_compat.manifest" ^
-    --add-data "assets;assets" ^
-    --add-data "engines\7zip;engines\7zip" ^
-    --add-data "LICENSE;." ^
-    --add-data "LICENSES;LICENSES" ^
-    --add-data "THIRD_PARTY_NOTICES.md;." ^
-    --hidden-import "PyQt5.QtSvg" ^
-    --hidden-import "PyQt5.QtPrintSupport" ^
-    --hidden-import "PyQt5.QtNetwork" ^
-    --hidden-import "pillow_heif" ^
-    --hidden-import "psd_tools" ^
-    --hidden-import "fitz" ^
-    --hidden-import "pdf2docx" ^
-    --hidden-import "docx" ^
-    --hidden-import "docx.shared" ^
-    --hidden-import "cv2" ^
-    --hidden-import "numpy" ^
-    --hidden-import "qrcode" ^
-    --collect-all "py7zr" ^
-    --hidden-import "win32com.client" ^
-    --hidden-import "pythoncom" ^
-    --hidden-import "filee_core.win7_compat" ^
-    --hidden-import "filee_core.logging_utils" ^
-    --hidden-import "filee_core.archive_ops" ^
-    --hidden-import "filee_core.output_naming" ^
-    --hidden-import "filee_core.icons" ^
-    --hidden-import "filee_core.i18n" ^
-    --hidden-import "filee_core.profiles" ^
-    --hidden-import "filee_core.converters" ^
-    --hidden-import "filee_core.file_ops" ^
-    --hidden-import "filee_core.tools_ui" ^
-    --hidden-import "filee_core.donut_menu" ^
-    --hidden-import "filee_core.toast" ^
-    --hidden-import "filee_core.main_window" ^
-    filee_win7.py
+"%PYTHON%" -m PyInstaller --noconfirm --clean Filee_Win7.spec
 
 if errorlevel 1 (
     echo [ERROR] Kompilasi PyInstaller gagal!
